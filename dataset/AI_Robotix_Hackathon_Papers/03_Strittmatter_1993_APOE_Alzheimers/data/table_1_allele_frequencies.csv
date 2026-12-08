@@ -1,0 +1,4 @@
+allele,familial_alzheimers_frequency,familial_alzheimers_chromosomes,study_controls_frequency,study_controls_chromosomes,reference_20_controls_frequency,reference_20_controls_chromosomes
+E2,0.04,166,0.10,182,0.08,2000
+E3,0.44,166,0.73,182,0.78,2000
+E4,0.52,166,0.16,182,0.14,2000

@@ -1,0 +1,4 @@
+model,c_statistic_without_score,ci95_lower_without_score,ci95_upper_without_score,c_statistic_with_score,ci95_lower_with_score,ci95_upper_with_score,p_value_for_difference
+Sex,0.534,0.502,0.565,0.581,0.546,0.617,0.01
+Sex and self-reported family history,0.595,0.560,0.630,0.615,0.579,0.652,0.11
+Clinical risk factors,0.900,0.880,0.919,0.901,0.881,0.920,0.49

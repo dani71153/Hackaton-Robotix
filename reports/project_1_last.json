@@ -1,0 +1,97 @@
+{
+  "proyecto": "01_Meigs_2008_Type_2_Diabetes",
+  "carpeta": "C:\\Users\\Daniel\\Robotix Hackathon\\dataset\\AI_Robotix_Hackathon_Papers\\01_Meigs_2008_Type_2_Diabetes",
+  "base_de_datos": "C:\\Users\\Daniel\\Robotix Hackathon\\database.db",
+  "iniciado_en": "2026-12-08T17:50:10.628042+00:00",
+  "archivos": [
+    {
+      "archivo": "paper.pdf",
+      "ruta": "C:\\Users\\Daniel\\Robotix Hackathon\\dataset\\AI_Robotix_Hackathon_Papers\\01_Meigs_2008_Type_2_Diabetes\\paper.pdf",
+      "tabla": "Papers",
+      "id": 1,
+      "operacion": "insertado",
+      "estado": "parcial",
+      "estructura_id": 1
+    },
+    {
+      "archivo": "README.md",
+      "ruta": "C:\\Users\\Daniel\\Robotix Hackathon\\dataset\\AI_Robotix_Hackathon_Papers\\01_Meigs_2008_Type_2_Diabetes\\README.md",
+      "tabla": "Supplements",
+      "id": 1,
+      "operacion": "insertado",
+      "estado": "correcto"
+    },
+    {
+      "archivo": "data\\figure_1b_diabetes_incidence_counts.csv",
+      "ruta": "C:\\Users\\Daniel\\Robotix Hackathon\\dataset\\AI_Robotix_Hackathon_Papers\\01_Meigs_2008_Type_2_Diabetes\\data\\figure_1b_diabetes_incidence_counts.csv",
+      "tabla": "Data",
+      "id": 1,
+      "operacion": "insertado",
+      "estado": "correcto"
+    },
+    {
+      "archivo": "data\\table_3_model_discrimination.csv",
+      "ruta": "C:\\Users\\Daniel\\Robotix Hackathon\\dataset\\AI_Robotix_Hackathon_Papers\\01_Meigs_2008_Type_2_Diabetes\\data\\table_3_model_discrimination.csv",
+      "tabla": "Data",
+      "id": 2,
+      "operacion": "insertado",
+      "estado": "correcto"
+    },
+    {
+      "archivo": "supplements\\correction.pdf",
+      "ruta": "C:\\Users\\Daniel\\Robotix Hackathon\\dataset\\AI_Robotix_Hackathon_Papers\\01_Meigs_2008_Type_2_Diabetes\\supplements\\correction.pdf",
+      "tabla": "Supplements",
+      "id": 2,
+      "operacion": "insertado",
+      "estado": "correcto"
+    }
+  ],
+  "incidencias": [
+    {
+      "archivo": "paper.pdf",
+      "ubicacion": "página 1",
+      "nivel": "advertencia",
+      "mensaje": "Conteo de palabras: 558 en la capa original y 563 en el texto extraído (diferencia +5). La separación de palabras puede variar; revisa la página."
+    },
+    {
+      "archivo": "paper.pdf",
+      "ubicacion": "página 2",
+      "nivel": "advertencia",
+      "mensaje": "Conteo de palabras: 673 en la capa original y 671 en el texto extraído (diferencia -2). La separación de palabras puede variar; revisa la página."
+    },
+    {
+      "archivo": "paper.pdf",
+      "ubicacion": "página 4",
+      "nivel": "advertencia",
+      "mensaje": "Conteo de palabras: 632 en la capa original y 634 en el texto extraído (diferencia +2). La separación de palabras puede variar; revisa la página."
+    },
+    {
+      "archivo": "paper.pdf",
+      "ubicacion": "página 5",
+      "nivel": "advertencia",
+      "mensaje": "Conteo de palabras: 800 en la capa original y 802 en el texto extraído (diferencia +2). La separación de palabras puede variar; revisa la página."
+    },
+    {
+      "archivo": "paper.pdf",
+      "ubicacion": "página 6",
+      "nivel": "advertencia",
+      "mensaje": "Conteo de palabras: 694 en la capa original y 707 en el texto extraído (diferencia +13). La separación de palabras puede variar; revisa la página."
+    },
+    {
+      "archivo": "paper.pdf",
+      "ubicacion": "página 10",
+      "nivel": "advertencia",
+      "mensaje": "Conteo de palabras: 857 en la capa original y 859 en el texto extraído (diferencia +2). La separación de palabras puede variar; revisa la página."
+    }
+  ],
+  "recuento": {
+    "insertado": 5,
+    "actualizado": 0,
+    "reutilizado": 0,
+    "conservado": 0,
+    "fallido": 0
+  },
+  "project_id": 1,
+  "finalizado_en": "2026-12-08T17:50:22.383290+00:00",
+  "informe": "C:\\Users\\Daniel\\Robotix Hackathon\\reports\\project_1_last.json"
+}

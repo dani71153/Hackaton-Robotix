@@ -1,0 +1,146 @@
+{
+  "extraccion": {
+    "bbox": [
+      62.375,
+      383.625,
+      466.625,
+      590.8897705078125
+    ],
+    "bloque_id": 47,
+    "cabecera_detectada": {
+      "bbox": [
+        62.375,
+        383.625,
+        466.625,
+        411.45692749023436
+      ],
+      "externa": false,
+      "nombres": [
+        "Table 1. Characteristics of Participants in the Framingham Offspring Study at the Baseline of Each of Three Examination\nPeriods in the Pooled Analysis.*",
+        null,
+        null,
+        null
+      ]
+    },
+    "candidato": 1,
+    "estructura_id": 1,
+    "extractor": "PyMuPDF 1.28.2",
+    "filas": [
+      [
+        "Table 1. Characteristics of Participants in the Framingham Offspring Study at the Baseline of Each of Three Examination\nPeriods in the Pooled Analysis.*",
+        null,
+        null,
+        null
+      ],
+      [
+        "Characteristic Examination Period\nPeriod 1, Examinations Period 2, Examinations Period 3, Examinations\n1 and 2 (1971–1983) 3 and 4 (1979–1991) 5–7 (1987–2001)",
+        null,
+        null,
+        null
+      ],
+      [
+        "Duration of period (yr)†",
+        "7.9±0.5",
+        "7.8±0.6",
+        "10.6±0.9"
+      ],
+      [
+        "No. of subjects 2188 1916 2026",
+        null,
+        null,
+        null
+      ],
+      [
+        "Age (yr)",
+        "35±9.1",
+        "42±9.6",
+        "50±9.7"
+      ],
+      [
+        "Female sex (%) 53.2 52.7 52.2",
+        null,
+        null,
+        null
+      ],
+      [
+        "Self-reported family history of diabetes (%)",
+        "17.9",
+        "18.5",
+        "18.0"
+      ],
+      [
+        "Body-mass index‡ 24.9±4.1 25.2±4.2 26.6±4.6",
+        null,
+        null,
+        null
+      ],
+      [
+        "Systolic blood pressure (mm Hg)",
+        "120±14.7",
+        "121±17.3",
+        "128±21.5"
+      ],
+      [
+        "High-density lipoprotein cholesterol (mg/dl)§ 51.2±14.4 49.0±13.0 50.2±14.6",
+        null,
+        null,
+        null
+      ],
+      [
+        "Triglycerides (mg/dl)¶",
+        "88±66.8",
+        "99±86.5",
+        "118±88.1"
+      ],
+      [
+        "Fasting plasma glucose (mg/dl)‖ 91±8.0 91±9.0 91±8.9",
+        null,
+        null,
+        null
+      ]
+    ],
+    "incidencias": [
+      "Contenido solo en la primera columna en filas 1, 2, 4, 6, 8, 10, 12. Puede haber celdas combinadas o columnas sin separar."
+    ],
+    "metodo": "lineas",
+    "numero_columnas": 4,
+    "numero_filas": 12,
+    "pagina": 2,
+    "paper_id": 1,
+    "project_id": 1,
+    "region_solicitada": [
+      62.35625,
+      383.625,
+      466.6437286376953,
+      590.8897705078125
+    ],
+    "sha256_fuente": "093a8be026c861daf77ed562f48bf36c1b28d1f7c26fef1e3604b1171f1eaed7"
+  },
+  "origen": {
+    "archivo_pdf": "paper.pdf",
+    "bbox_extraccion": [
+      62.375,
+      383.625,
+      466.625,
+      590.8897705078125
+    ],
+    "bbox_original": [
+      62.35625,
+      383.625,
+      466.6437286376953,
+      590.8897705078125
+    ],
+    "bloque_id": 47,
+    "estado_revision_al_archivar": "pendiente",
+    "estructura_id": 1,
+    "metodo": "lineas",
+    "pagina": 2,
+    "paper_id": 1,
+    "project_id": 1,
+    "revision": 1,
+    "ruta_pdf": "C:\\Users\\Daniel\\Robotix Hackathon\\dataset\\AI_Robotix_Hackathon_Papers\\01_Meigs_2008_Type_2_Diabetes\\paper.pdf",
+    "sha256_pdf": "093a8be026c861daf77ed562f48bf36c1b28d1f7c26fef1e3604b1171f1eaed7",
+    "tabla_id": 1,
+    "version_estructura": 1
+  }
+}

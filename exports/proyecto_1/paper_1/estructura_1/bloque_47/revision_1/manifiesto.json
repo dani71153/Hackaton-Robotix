@@ -1,0 +1,56 @@
+{
+  "archivo_pdf": "paper.pdf",
+  "archivos": {
+    "original.png": {
+      "bytes": 69654,
+      "sha256": "89fb338894fc71813a25c71239696702e68f952c137bbbfeed247182c5427990"
+    },
+    "tabla.csv": {
+      "bytes": 950,
+      "sha256": "2cf48142568a8b1a626ba326dac96aa3dc6f101300a4a55a5040f73d4ee362ea"
+    },
+    "tabla.json": {
+      "bytes": 3607,
+      "sha256": "a66ca0a9c5e63140136c3791d16f6149577ee031d58af61179404651f1facda2"
+    },
+    "tabla.xlsx": {
+      "bytes": 6665,
+      "sha256": "2487011a8fa0e75a52137d60090df8cc9f22e0fecba5285be5a6baf79fcfe375"
+    }
+  },
+  "bbox_extraccion": [
+    62.375,
+    383.625,
+    466.625,
+    590.8897705078125
+  ],
+  "bbox_original": [
+    62.35625,
+    383.625,
+    466.6437286376953,
+    590.8897705078125
+  ],
+  "bloque_id": 47,
+  "convenciones": {
+    "csv_xlsx": "Las celdas null y vacías pueden verse iguales. Consulta tabla.json para distinguirlas. Los textos de XLSX se guardan como texto literal.",
+    "json": "Representación íntegra; conserva null, cadenas vacías y tipos de celda.",
+    "tablas": "Una revisión corresponde a una región de una página. Las continuaciones no se unen automáticamente."
+  },
+  "creado_en": "2026-12-08T18:27:43.251220+00:00",
+  "estado_archivo": "completo",
+  "estado_revision_al_archivar": "pendiente",
+  "estructura_id": 1,
+  "incidencias_archivo": [],
+  "incidencias_extraccion": [
+    "Contenido solo en la primera columna en filas 1, 2, 4, 6, 8, 10, 12. Puede haber celdas combinadas o columnas sin separar."
+  ],
+  "metodo": "lineas",
+  "pagina": 2,
+  "paper_id": 1,
+  "project_id": 1,
+  "revision": 1,
+  "ruta_pdf": "C:\\Users\\Daniel\\Robotix Hackathon\\dataset\\AI_Robotix_Hackathon_Papers\\01_Meigs_2008_Type_2_Diabetes\\paper.pdf",
+  "sha256_pdf": "093a8be026c861daf77ed562f48bf36c1b28d1f7c26fef1e3604b1171f1eaed7",
+  "tabla_id": 1,
+  "version_estructura": 1
+}
