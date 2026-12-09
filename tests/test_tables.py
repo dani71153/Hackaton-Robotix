@@ -17,6 +17,7 @@ import pymupdf
 from extractors.pdf_table_extractor import assess_table, render_region
 import initialize
 from services.ingestion import ingest_project
+from services.table_extraction_service import run_second_pass
 from services import table_service
 from storage.repository import open_database
 from storage.table_repository import list_archives, list_table_blocks, set_review
@@ -62,6 +63,7 @@ class TableTests(unittest.TestCase):
             self.block_id = list_table_blocks(connection, 1)[0]['bloque_id']
         finally:
             connection.close()
+        run_second_pass(self.database, 1, progress=lambda message: None)
         self.context, self.candidate = table_service.load_table(self.database, self.block_id)
 
     def archives(self):
@@ -109,15 +111,18 @@ class TableTests(unittest.TestCase):
         record, created = table_service.archive_table(self.database, self.block_id, self.candidate)
         self.assertTrue(created)
         directory = Path(record['ruta_archivo'])
-        self.assertEqual({path.name for path in directory.iterdir()}, {'tabla.json', 'tabla.csv', 'tabla.xlsx', 'original.png', 'manifiesto.json'})
+        self.assertEqual({path.name for path in directory.iterdir()}, {'tabla.json', 'ficha.json', 'tabla.csv', 'tabla.xlsx', 'original.png', 'manifiesto.json'})
         exported = json.loads((directory / 'tabla.json').read_text(encoding='utf-8'))
         self.assertEqual(exported['extraccion']['filas'], self.candidate['filas'])
         self.assertEqual(exported['origen']['bloque_id'], self.block_id)
+        self.assertEqual(json.loads((directory / 'ficha.json').read_text(encoding='utf-8')), self.candidate['ficha'])
+        self.assertEqual(self.candidate['ficha']['encabezados']['columnas'][0]['texto'], 'id')
+        self.assertEqual(self.candidate['ficha']['procedencia']['bloque_id'], self.block_id)
         with (directory / 'tabla.csv').open(encoding='utf-8-sig', newline='') as source:
             self.assertEqual(list(csv.reader(source)), self.candidate['filas'])
         book = openpyxl.load_workbook(directory / 'tabla.xlsx', read_only=True, data_only=False)
         try:
-            self.assertEqual(book.sheetnames, ['Tabla', 'Origen'])
+            self.assertEqual(book.sheetnames, ['Tabla', 'Origen', 'Ficha'])
             self.assertEqual([list(row) for row in book['Tabla'].values], self.candidate['filas'])
         finally:
             book.close()
@@ -223,24 +228,51 @@ class TableTests(unittest.TestCase):
         finally:
             connection.close()
 
-    def test_preview_fits_console_and_archiving_ignores_display_window(self):
+    def test_complete_table_shows_all_rows_and_columns_without_pagination(self):
         self.ingest_tables([[f'{row}-{column}' for column in range(8)] for row in range(15)])
         candidate = self.candidate
+        output = io.StringIO()
         with patch.object(console_formatting.shutil, 'get_terminal_size', return_value=__import__('os').terminal_size((50, 25))):
-            preview = table_viewer._preview(self.context, candidate, row_start=8, column_start=3)
+            preview = table_viewer._preview(self.context, candidate)
+            with redirect_stdout(output), patch('builtins.input', return_value='0'), patch.object(
+                table_viewer, '_print_paginated', side_effect=AssertionError('La tabla completa no debe paginarse')
+            ):
+                table_viewer._work_table(self.database, self.block_id)
         self.assertTrue(all(len(line) <= 48 for line in preview.splitlines()))
+        for value in ('0-0', '0-7', '14-0', '14-7'):
+            self.assertIn(value, preview)
+            self.assertIn(value, output.getvalue())
+        self.assertNotIn('Enter para continuar', output.getvalue())
         record, _ = table_service.archive_table(self.database, self.block_id, candidate)
         self.assertEqual(json.loads(record['datos_json'])['filas'], candidate['filas'])
 
     def test_menu_selects_one_table_and_archives_it(self):
         output = io.StringIO()
-        with redirect_stdout(output), patch('builtins.input', side_effect=['1', '1', 'r', 'e', '0', '0']), patch.object(
+        with redirect_stdout(output), patch('builtins.input', side_effect=['1', '1', 'r', 'f', 'a', 'e', '0', '0']), patch.object(
             table_viewer, '_print_paginated', return_value=True
         ), patch.object(pymupdf.Page, 'find_tables', side_effect=AssertionError('No debe volver a detectar tablas')):
             table_viewer.show_table_menu(self.database)
         self.assertEqual(len(self.archives()), 1)
-        self.assertIn('TABLAS DEL TEXTO EXTRAÍDO', output.getvalue())
+        self.assertIn('DOS PASADAS', output.getvalue())
         self.assertNotIn('extraer región', output.getvalue())
+
+    def test_profile_cannot_be_modified_separately_from_source(self):
+        candidate = deepcopy(self.candidate)
+        candidate['ficha']['encabezados']['columnas'][0]['texto'] = 'Invented header'
+        with self.assertRaises(ValueError):
+            table_service.archive_table(self.database, self.block_id, candidate)
+        self.assertEqual(self.archives(), [])
+
+    def test_legacy_archive_remains_readable_without_profile(self):
+        candidate = deepcopy(self.candidate)
+        candidate.pop('ficha')
+        preview = table_viewer._preview(self.context, candidate)
+        self.assertIn('sin ficha', preview)
+        self.assertIn('anterior', table_viewer._profile_text(candidate))
+
+    def test_excel_rejects_cells_that_would_be_silently_truncated(self):
+        with self.assertRaisesRegex(ValueError, '32767'):
+            table_service._write_xlsx(self.root / 'too_long.xlsx', [['x' * 32768]], {})
 
     def test_modified_or_combined_rows_cannot_replace_extracted_table(self):
         for rows in ([['Changed', 'data']], self.candidate['filas'] + self.candidate['filas']):

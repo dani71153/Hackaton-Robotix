@@ -1,9 +1,14 @@
 """Bloques y líneas del PDF con tipografía y offsets verificables."""
 
 from collections import Counter
+import re
 
 
-def extract_layout(page, text_flags):
+def _bold(span, encoded_font_names):
+    return bool(span.get('flags', 0) & 16 or encoded_font_names and re.search(r'(?:bold|semibold|demi|\.B(?:I)?$)', span.get('font', ''), re.I))
+
+
+def extract_layout(page, text_flags, *, encoded_font_names=False):
     layout = page.get_text("dict", flags=text_flags)
     blocks = []
     for source in layout.get("blocks", []):
@@ -19,7 +24,7 @@ def extract_layout(page, text_flags):
             for span in spans:
                 weight = len(span.get("text", ""))
                 sizes[round(span.get("size", 0), 2)] += weight
-                if span.get("flags", 0) & 16:
+                if _bold(span, encoded_font_names):
                     bold_characters += weight
             start = len(text)
             text += line_text + "\n"

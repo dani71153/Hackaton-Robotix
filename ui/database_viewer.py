@@ -5,16 +5,22 @@ from pathlib import Path
 import shutil
 import webbrowser
 
-from .console_formatting import format_table, pdf_reading_text, print_wrapped, terminal_width, wrap_text
+from .console_formatting import clear_screen, format_table, pause_screen, pdf_reading_text, print_wrapped, terminal_width, wrap_text
 from extractors.dispatcher import file_hash
 from storage.repository import get_document_by_id, list_documents, list_projects, open_database, parse_content
 
 
-def _print_paginated(text, page_lines=None):
+def _print_paginated(text, page_lines=None, heading=None):
     if page_lines is None:
-        page_lines = max(5, min(35, shutil.get_terminal_size(fallback=(100, 30)).lines - 6))
+        page_lines = max(5, shutil.get_terminal_size(fallback=(100, 30)).lines - 6)
+    if heading:
+        heading = '\n'.join(wrap_text(line) for line in heading.splitlines())
+        page_lines = max(1, page_lines - len(heading.splitlines()) - 2)
     lines = text.splitlines()
     for offset in range(0, len(lines), page_lines):
+        clear_screen()
+        if heading:
+            print(heading + '\n')
         print("\n".join(lines[offset:offset + page_lines]))
         if offset + page_lines < len(lines):
             if input("Enter para continuar, q para volver: ").strip().lower() == "q":
@@ -76,6 +82,8 @@ def _format_pdf_page(document, payload, page, index, page_count):
     for table_index, table in enumerate(tables, start=1):
         lines.append(wrap_text(f"Tabla {table.get('tabla', table_index)} | Caja en el PDF: {table.get('bbox', 'N/D')}", width))
         rows = table.get("filas", [])
+        if table.get('version_indice') == 1:
+            lines.append(wrap_text(f"Primera pasada: {table['numero_filas']} filas × {table['numero_columnas']} columnas localizadas. Consulta o extrae su matriz desde la opción 7.", width))
         columns = max((len(row) for row in rows), default=0)
         if columns:
             lines.append(format_table(
@@ -83,6 +91,13 @@ def _format_pdf_page(document, payload, page, index, page_count):
                 [[number, *row] for number, row in enumerate(rows, start=1)],
                 width,
             ))
+
+    layout = page.get('maquetacion')
+    if layout:
+        images = layout['imagenes']
+        lines.extend(['', wrap_text('MAQUETACIÓN DE LA PÁGINA', width), '-' * width,
+                      wrap_text(f"{len(layout['regiones'])} regiones propuestas · {len(layout['separadores'])} separadores visibles · {images['sin_clasificar']} imágenes sin clasificar.", width),
+                      wrap_text('Usa m para leer las subpartes o abrir el mapa visual.', width)])
 
     lines.extend(["", wrap_text("INCIDENCIAS DE ESTA PÁGINA", width), "-" * width])
     incidents = []
@@ -113,35 +128,41 @@ def _open_original_pdf(path, page_number):
         print_wrapped(f"Abre el original manualmente en la página {page_number}: {path}")
 
 
-def _show_pdf(document, payload, structure_context=None):
+def _show_pdf(document, payload, structure_context=None, record_heading=None):
     pages = (payload.get("datos") or {}).get("paginas") or []
     if not pages:
         print_wrapped("No hay páginas extraídas disponibles. Detalle del registro:")
         _print_paginated(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False))
         return
 
-    print_wrapped("\nVista del resultado guardado en la base de datos, por página del PDF.")
-    print_wrapped("Lectura ajustada a la consola; el orden de las columnas se estima por su posición. Usa r para ver el texto guardado sin reformatear.")
-    print_wrapped("Los conteos corresponden a la extracción guardada; las imágenes requieren OCR.")
+    introduction = ('Vista del resultado guardado, por página del PDF.\n'
+                    'Lectura ajustada a la consola; usa r para ver el texto sin reformatear.\n'
+                    'Los conteos corresponden a la extracción guardada; las imágenes requieren OCR.')
     try:
         original_matches = file_hash(document["ruta"]) == payload.get("sha256")
     except OSError as error:
-        print_wrapped(f"No se pudo comprobar el archivo original: {error}")
+        original_status = f"No se pudo comprobar el archivo original: {error}"
     else:
         if original_matches:
-            print_wrapped("El PDF original coincide con la versión utilizada para esta extracción.")
+            original_status = "El PDF original coincide con la versión utilizada para esta extracción."
         else:
-            print_wrapped("El original cambió desde la extracción. Usa la opción 4 para actualizar los datos antes de compararlos.")
+            original_status = "El original cambió desde la extracción. Usa la opción 4 para actualizar los datos antes de compararlos."
 
     index = 0
+    first_view = True
     while True:
         page = pages[index]
         print()
-        if not _print_paginated(_format_pdf_page(document, payload, page, index, len(pages))):
+        heading = '\n'.join(wrap_text(line) for line in ((introduction + '\n' if first_view else '') + original_status).splitlines())
+        if record_heading and first_view:
+            heading = record_heading + '\n\n' + heading
+        if not _print_paginated(_format_pdf_page(document, payload, page, index, len(pages)), heading=heading):
             return
+        first_view = False
         while True:
             print_wrapped("\nEnter/n: siguiente | p: anterior | número: ir a página")
             print_wrapped("c: conteos | r: texto sin formato | j: JSON | o: original")
+            print_wrapped('m: mapa de separadores y regiones de esta página')
             if structure_context is not None:
                 print("s: estructura interna del paper")
             choice = input("Acción (0 para volver): ").strip().lower()
@@ -151,12 +172,16 @@ def _show_pdf(document, payload, structure_context=None):
                 _print_paginated(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False))
                 continue
             if choice == "r":
-                _print_paginated(page.get("texto") or "[No hay texto extraído para esta página.]")
+                _print_paginated(page.get('texto_original', page.get('texto')) or "[No hay texto extraído para esta página.]")
                 continue
+            if choice == 'm':
+                from .page_layout_viewer import show_page_layout
+                show_page_layout(document, payload, page)
+                break
             if choice == "s" and structure_context is not None:
                 from .structure_viewer import show_structure_menu
                 show_structure_menu(structure_context[0], paper_id=structure_context[1])
-                continue
+                break
             if choice == "c":
                 _show_pdf_word_counts(payload)
                 continue
@@ -181,11 +206,13 @@ def _show_pdf(document, payload, structure_context=None):
 
 
 def show_database(database_path):
+    clear_screen()
     connection = open_database(database_path, readonly=True)
     try:
         projects = list_projects(connection)
         if not projects:
             print("La base de datos está vacía. Extrae un proyecto con la opción 4.")
+            pause_screen()
             return
         print_wrapped(f"\nBase de datos: {Path(database_path).resolve()}")
         for number, project in enumerate(projects, start=1):
@@ -201,15 +228,16 @@ def show_database(database_path):
                 break
             print("Selecciona un número de la lista.")
 
-        print("\nRegistro de Proyectos:")
-        for key in project.keys():
-            if key not in ("papers", "data", "supplements"):
-                print_wrapped(f"  {key}: {project[key]}")
         documents = list_documents(connection, project["project_id"])
     finally:
         connection.close()
 
     while True:
+        clear_screen()
+        print("Registro de Proyectos:")
+        for key in project.keys():
+            if key not in ("papers", "data", "supplements"):
+                print_wrapped(f"  {key}: {project[key]}")
         print_wrapped(f"\nArchivos de {project['nombre']}:")
         for number, (table, document) in enumerate(documents, start=1):
             status = document["estado_extraccion"] or "sin contenido JSON"
@@ -222,12 +250,15 @@ def show_database(database_path):
         if choice == "i":
             report = Path(database_path).resolve().parent / "reports" / f"project_{project['project_id']}_last.json"
             if report.is_file():
-                _print_paginated(report.read_text(encoding="utf-8"))
+                if _print_paginated(report.read_text(encoding="utf-8")):
+                    pause_screen()
             else:
                 print("No hay un informe guardado para este proyecto.")
+                pause_screen()
             continue
         if not choice.isdecimal() or not 1 <= int(choice) <= len(documents):
             print("Selecciona un archivo de la lista.")
+            pause_screen()
             continue
         table, document = documents[int(choice) - 1]
         connection = open_database(database_path, readonly=True)
@@ -237,15 +268,15 @@ def show_database(database_path):
             connection.close()
         if document is None:
             print("El registro ya no está disponible.")
+            pause_screen()
             continue
-        print(f"\nRegistro de {table}:")
-        for key, value in document.items():
-            if key != "contenido":
-                print_wrapped(f"  {key}: {value}")
+        record_heading = wrap_text(f'Registro de {table}:') + '\n' + '\n'.join(
+            wrap_text(f'{key}: {value}') for key, value in document.items() if key != 'contenido'
+        )
         payload = parse_content(document)
         if payload is not None and payload.get("formato") == ".pdf":
-            _show_pdf(document, payload, (database_path, document["id"]) if table == "Papers" else None)
+            _show_pdf(document, payload, (database_path, document["id"]) if table == "Papers" else None, record_heading)
             continue
-        print("\nContenido almacenado:")
         text = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False) if payload is not None else (document["contenido"] or "NULL")
-        _print_paginated(text)
+        if _print_paginated(text, heading=record_heading + '\n\nContenido almacenado:'):
+            pause_screen()

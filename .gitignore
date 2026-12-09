@@ -2,3 +2,10 @@ __pycache__/
 *.py[cod]
 .venv/
 .pytest_cache/
+
+# Datos y resultados generados localmente por la aplicación.
+/database.db
+/database.db-*
+/backups/
+/reports/
+/exports/

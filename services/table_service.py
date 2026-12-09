@@ -10,10 +10,11 @@ import shutil
 import tempfile
 
 from extractors.dispatcher import file_hash
-from extractors.pdf_table_extractor import assess_table, render_region
+from extractors.pdf_table_extractor import assess_table, is_indexed_table, render_region
 from storage.repository import open_database
 from storage.structure_repository import _atomic
-from storage.table_repository import create_archive_record, find_archive, finish_archive, table_context
+from storage.table_repository import create_archive_record, find_archive, finish_archive, get_table_extraction, table_context, table_support
+from structure.table_structure import build_table_profile, organize_table
 
 
 def _json(value):
@@ -28,22 +29,43 @@ def _stamp(context, candidate):
     return result
 
 
-def _saved_candidate(context):
+def _saved_candidate(connection, context):
     data = json.loads(context['datos'])
-    return _stamp(context, {
-        'metodo': 'guardado', 'filas': data['filas'], 'bbox': data.get('bbox') or json.loads(context['bbox']),
+    extraction = None
+    if is_indexed_table(data):
+        extraction = get_table_extraction(connection, context)
+        if extraction is None or extraction['estado'] != 'extraida':
+            raise ValueError('Esta tabla está pendiente de la segunda pasada. Selecciónala en la opción 7 o usa x para extraer las pendientes.')
+        data = json.loads(extraction['datos_json'])
+    elif not data.get('filas'):
+        raise ValueError('Este bloque no tiene una matriz ni un índice compatible. Ejecuta la opción 4.')
+    blocks, sections = table_support(connection, context)
+    profile = build_table_profile(context, data, blocks, sections)
+    candidate = _stamp(context, {
+        'metodo': 'segunda_pasada' if extraction else 'guardado', 'filas': data['filas'], 'bbox': data.get('bbox') or json.loads(context['bbox']),
         'region_solicitada': data.get('bbox') or json.loads(context['bbox']),
-        'extractor': 'extracción original guardada en Bloques',
+        'extractor': data['extractor'] if extraction else 'extracción original guardada en Bloques',
+        'ficha': profile,
     })
+    if extraction:
+        candidate.update({'extraccion_id': extraction['extraccion_id'], 'huella_indice': extraction['huella_indice'],
+                          'version_extractor_tablas': extraction['version_extractor']})
+        for key in ('filas_indice', 'reconstruccion'):
+            if key in data:
+                candidate[key] = data[key]
+    candidate['tabla_organizada'] = organize_table(candidate['filas'], profile)
+    candidate['incidencias'] = profile['verificacion']['incidencias']
+    return candidate
 
 
 def load_table(database_path, block_id):
     connection = open_database(database_path, readonly=True)
     try:
         context = table_context(connection, block_id)
+        candidate = _saved_candidate(connection, context)
     finally:
         connection.close()
-    return context, _saved_candidate(context)
+    return context, candidate
 
 
 def source_path(context):
@@ -60,7 +82,7 @@ def _write_csv(path, rows):
         csv.writer(destination, quoting=csv.QUOTE_ALL, lineterminator='\n').writerows(rows)
 
 
-def _write_xlsx(path, rows, origin):
+def _write_xlsx(path, rows, origin, profile=None):
     import openpyxl
     from openpyxl.styles import Alignment
     from openpyxl.utils import get_column_letter
@@ -73,6 +95,8 @@ def _write_xlsx(path, rows, origin):
             for column, value in enumerate(row, 1):
                 cell = sheet.cell(row_number, column, value)
                 if isinstance(value, str):
+                    if len(value) > 32767:
+                        raise ValueError(f'F{row_number}C{column} supera el límite de 32767 caracteres de Excel; consulta JSON o CSV.')
                     cell.data_type = 's'
                     cell.number_format = '@'
                 cell.alignment = Alignment(wrap_text=True, vertical='top')
@@ -86,6 +110,44 @@ def _write_xlsx(path, rows, origin):
             cell.alignment = Alignment(wrap_text=True, vertical='top')
         metadata.column_dimensions['A'].width = 25
         metadata.column_dimensions['B'].width = 80
+        if profile is not None:
+            details = workbook.create_sheet('Ficha')
+            entries = [
+                ('Versión del organizador', profile['version']),
+                ('Título propuesto', (profile['titulo'] or {}).get('texto', 'Pendiente')),
+                ('Sección', ' > '.join(section['titulo_original'] for section in profile['secciones']) or 'Sin asignar'),
+                ('Estado de encabezados', profile['encabezados']['estado']),
+                ('Filas de encabezado propuestas', ', '.join(map(str, profile['encabezados']['filas']))),
+                ('Filas de título', ', '.join(map(str, profile['filas_titulo']))),
+                ('Filas sin clasificar', ', '.join(map(str, profile.get('filas_sin_clasificar', [])))),
+                ('Filas vacías del índice', ', '.join(map(str, profile.get('filas_vacias', [])))),
+                ('Filas de cuerpo provisionales', ', '.join(map(str, profile['filas_cuerpo']))),
+                ('Criterio', profile['criterio']),
+            ]
+            entries.extend((f"C{column['columna']}", column['texto']) for column in profile['encabezados']['columnas'])
+            entries.extend(('Grupo de encabezados', group['texto'] + ': ' + ', '.join(f'C{column}' for column in group['columnas'])) for group in profile['encabezados'].get('grupos', []))
+            entries.extend(('Medida de encabezado', measure['texto'] + ': ' + ', '.join(f'C{column}' for column in measure['columnas'])) for measure in profile.get('medidas_encabezado', []))
+            segmentation = profile.get('segmentacion')
+            if segmentation:
+                entries.append(('Separación de encabezado y cuerpo', 'Respaldo por posición, tipografía y sangría; asociaciones propuestas.'))
+                entries.append(('Filas físicas mixtas', ', '.join(map(str, segmentation['filas_mixtas']))))
+                contexts = {item['contexto_id']: item for item in segmentation['contextos']}
+                entries.extend((f"Contexto {item['contexto_id']} · F{item['fila_fuente']}", item['tipo'] + ': ' + item['texto'])
+                               for item in segmentation['contextos'])
+                entries.extend((f"Medida · F{row['fila_fuente']}", ' / '.join([
+                    contexts[row['grupo_id']]['texto'], contexts[row['variable_id']]['texto'], str(row['medida'])
+                ])) for row in segmentation['registros'])
+            entries.extend((f'Nota propuesta {index}', note['texto_original']) for index, note in enumerate(profile['notas'], 1))
+            entries.extend(('Incidencia', text) for text in profile['verificacion']['incidencias'])
+            for row_number, (key, value) in enumerate(entries, 1):
+                for column, text in enumerate((key, value), 1):
+                    if len(text) > 32767:
+                        raise ValueError('Un campo de la ficha supera el límite de Excel; consulta ficha.json.')
+                    cell = details.cell(row_number, column, text)
+                    cell.data_type = 's'
+                    cell.alignment = Alignment(wrap_text=True, vertical='top')
+            details.column_dimensions['A'].width = 32
+            details.column_dimensions['B'].width = 85
         workbook.save(path)
     finally:
         workbook.close()
@@ -112,9 +174,9 @@ def archive_table(database_path, block_id, candidate=None):
     archive_root = Path(database_path).resolve().parent / 'exports'
     try:
         context = table_context(connection, block_id)
-        saved = _saved_candidate(context)
+        saved = _saved_candidate(connection, context)
         if candidate is not None and _json(candidate) != _json(saved):
-            raise ValueError("En esta etapa solo se archiva la tabla de la extracción guardada, con sus datos originales.")
+            raise ValueError("Solo se archiva la tabla de la extracción guardada con su ficha actual. Usa a para prepararla desde Bloques.")
         candidate = saved
         digest = hashlib.sha256(_json(candidate).encode('utf-8')).hexdigest()
         with _atomic(connection, 'archive_individual_table'):
@@ -136,14 +198,20 @@ def archive_table(database_path, block_id, candidate=None):
                 'pagina': context['pagina'], 'sha256_pdf': context['sha256_fuente'],
                 'bbox_original': json.loads(context['bbox']) if context['bbox'] else None,
                 'bbox_extraccion': candidate['bbox'], 'metodo': candidate['metodo'], 'estado_revision_al_archivar': 'pendiente',
+                'version_organizador': candidate['ficha']['version'],
             }
+            if candidate['metodo'] == 'segunda_pasada':
+                origin.update({key: candidate[key] for key in ('extraccion_id', 'huella_indice', 'version_extractor_tablas')})
             incidents = []
             with tempfile.TemporaryDirectory(prefix='.export_', dir=directory.parent) as temporary:
                 staging = Path(temporary)
                 (staging / 'tabla.json').write_text(_json({'origen': origin, 'extraccion': candidate}), encoding='utf-8')
-                _write_csv(staging / 'tabla.csv', candidate['filas'])
+                (staging / 'ficha.json').write_text(_json(candidate['ficha']), encoding='utf-8')
+                organized = candidate['tabla_organizada']
+                export_rows = [organized['encabezados'], *organized['filas']]
+                _write_csv(staging / 'tabla.csv', export_rows)
                 try:
-                    _write_xlsx(staging / 'tabla.xlsx', candidate['filas'], origin)
+                    _write_xlsx(staging / 'tabla.xlsx', export_rows, origin, candidate['ficha'])
                 except OSError:
                     raise
                 except Exception as error:
@@ -167,16 +235,18 @@ def archive_table(database_path, block_id, candidate=None):
                     'incidencias_extraccion': candidate['incidencias'],
                     'convenciones': {
                         'json': 'Representación íntegra; conserva null, cadenas vacías y tipos de celda.',
-                        'csv_xlsx': 'Las celdas null y vacías pueden verse iguales. Consulta tabla.json para distinguirlas. Los textos de XLSX se guardan como texto literal.',
+                        'csv_xlsx': 'Encabezados seguidos de las filas del cuerpo; título y filas sin clasificar se conservan en JSON. '
+                                    'Las celdas null y vacías pueden verse iguales. Los textos de XLSX son literales.',
                         'tablas': 'Una revisión corresponde a una región de una página. Las continuaciones no se unen automáticamente.',
+                        'ficha': 'Título, encabezados y notas son propuestas con evidencia. El formato de presentación no modifica las celdas originales.',
                     },
                 }
                 (staging / 'manifiesto.json').write_text(_json(manifest), encoding='utf-8')
                 staging.rename(directory)
                 completed_directory = directory
             finish_archive(connection, archive_id, directory, manifest)
-        record = connection.execute('SELECT * FROM TablasArchivadas WHERE tabla_id = ?', (archive_id,)).fetchone()
-        return dict(record), True
+            record = dict(connection.execute('SELECT * FROM TablasArchivadas WHERE tabla_id = ?', (archive_id,)).fetchone())
+        return record, True
     except BaseException:
         # Solo se elimina la carpeta creada y renombrada por esta misma ejecución.
         if completed_directory is not None and completed_directory.is_relative_to(archive_root.resolve()):

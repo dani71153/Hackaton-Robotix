@@ -106,7 +106,7 @@ class StructureTests(unittest.TestCase):
             ensure_structure_schema(connection)
             after = {table: [tuple(row) for row in connection.execute(f'SELECT * FROM {table}')] for table in before}
             self.assertEqual(before, after)
-            self.assertEqual(connection.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'").fetchone()[0], 8)
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'").fetchone()[0], 9)
             self.assertEqual(connection.execute('PRAGMA foreign_key_check').fetchall(), [])
         finally:
             connection.close()
@@ -295,13 +295,15 @@ class StructureTests(unittest.TestCase):
 
     def test_menu_explores_sections_and_unassigned_blocks(self):
         self.add_paper()
-        with patch('builtins.input', side_effect=['1', '1', 'b', '0']), patch.object(structure_viewer, '_print_paginated', return_value=True) as pager:
+        with patch('builtins.input', side_effect=['1', '2', 'b', '0']), patch.object(structure_viewer, '_print_paginated', return_value=True) as pager:
             structure_viewer.show_structure_menu(self.database)
         displays = [call.args[0] for call in pager.call_args_list]
         self.assertIn('ESTRUCTURA INTERNA', displays[0])
         self.assertIn('ÍNDICE DEL DOCUMENTO', displays[0])
         self.assertIn('Resumen', displays[0])
-        self.assertIn('B000', displays[1])
+        self.assertIn('Vista de lectura', displays[1])
+        self.assertIn('original evidence', displays[1])
+        self.assertNotIn('B000', displays[1])
         self.assertIn('Unlabelled introduction', displays[2])
 
     def test_clean_view_keeps_traceability_behind_details_toggle(self):

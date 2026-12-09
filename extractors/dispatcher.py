@@ -10,7 +10,8 @@ from .common import issue, normalize
 
 
 SCHEMA_VERSION = 1
-EXTRACTOR_VERSIONS = {".pdf": 3}
+EXTRACTOR_VERSIONS = {".pdf": 7}
+PDF_FULL_EXTRACTION_VERSION = 3
 EXTRACTORS = {
     ".pdf": ("pdf_extractor", "extract_pdf"),
     ".csv": ("csv_extractor", "extract_csv"),
@@ -24,7 +25,9 @@ EXTRACTORS = {
 }
 
 
-def extractor_version(path):
+def extractor_version(path, *, defer_pdf_tables=True):
+    if Path(path).suffix.lower() == '.pdf' and not defer_pdf_tables:
+        return PDF_FULL_EXTRACTION_VERSION
     return EXTRACTOR_VERSIONS.get(Path(path).suffix.lower(), 1)
 
 
@@ -36,11 +39,11 @@ def file_hash(path):
     return digest.hexdigest()
 
 
-def extract_file(path, progress=None, sha256=None):
+def extract_file(path, progress=None, sha256=None, *, defer_pdf_tables=True):
     path = Path(path)
     payload = {
         "version_esquema": SCHEMA_VERSION,
-        "version_extractor": extractor_version(path),
+        "version_extractor": extractor_version(path, defer_pdf_tables=defer_pdf_tables),
         "archivo": path.name,
         "formato": path.suffix.lower() or "texto",
         "sha256": sha256,
@@ -62,7 +65,10 @@ def extract_file(path, progress=None, sha256=None):
 
         module_name, function_name = extractor
         module = import_module(f"extractors.{module_name}")
-        result = getattr(module, function_name)(path, progress)
+        if path.suffix.lower() == '.pdf':
+            result = getattr(module, function_name)(path, progress, defer_tables=defer_pdf_tables)
+        else:
+            result = getattr(module, function_name)(path, progress)
         payload["extractor"] = result.engine
         payload["incidencias"] = result.issues
         payload["datos"] = normalize(result.data, payload["incidencias"])

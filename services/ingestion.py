@@ -128,12 +128,12 @@ def print_import_report(report):
         print(f"  - {incident['archivo']} | {incident['ubicacion']} | {incident['nivel']}: {incident['mensaje']}")
         if "representacion_original" in incident:
             print(f"    Representación original: {incident['representacion_original']}")
-    print("PDF: las figuras no se convierten automáticamente en datos y las tablas detectadas requieren revisión.")
+    print("Primera pasada del paper: texto e índice de tablas guardados. Usa la opción 7 para extraer sus matrices y revisarlas.")
     if report.get("informe"):
         print(f"Informe JSON: {report['informe']}")
 
 
-def ingest_project(project_directory, database_path, progress=print):
+def ingest_project(project_directory, database_path, progress=print, *, force=False):
     project = Path(project_directory).resolve()
     if not project.is_dir() or not (project / "paper.pdf").is_file():
         raise ValueError("La carpeta seleccionada debe contener paper.pdf.")
@@ -142,6 +142,7 @@ def ingest_project(project_directory, database_path, progress=print):
         "carpeta": str(project),
         "base_de_datos": str(Path(database_path).resolve()),
         "iniciado_en": datetime.now(timezone.utc).isoformat(),
+        "relectura_forzada": force,
         "archivos": [],
         "incidencias": [],
         "recuento": {key: 0 for key in ("insertado", "actualizado", "reutilizado", "conservado", "fallido")},
@@ -153,6 +154,8 @@ def ingest_project(project_directory, database_path, progress=print):
         project_record = get_or_create_project(connection, project)
         report["project_id"] = project_record["project_id"]
         progress(f"\nProyecto activo: {project.name}\nCarpeta: {project}\nArchivos encontrados: {len(files)}")
+        if force:
+            progress('Relectura forzada: se procesan los archivos actuales y se conservan las versiones y revisiones anteriores.')
         for number, path in enumerate(files, start=1):
             table, role = _destination(project, path)
             relative = str(path.relative_to(project))
@@ -164,10 +167,10 @@ def ingest_project(project_directory, database_path, progress=print):
             except OSError:
                 digest = None
             if (
-                digest and previous_content
+                not force and digest and previous_content
                 and previous_content.get("sha256") == digest
                 and previous_content.get("version_esquema") == SCHEMA_VERSION
-                and previous_content.get("version_extractor", 1) == extractor_version(path)
+                and previous_content.get("version_extractor", 1) == extractor_version(path, defer_pdf_tables=table == 'Papers')
                 and previous_content.get("estado_extraccion") in ("correcto", "parcial")
                 and not any(item.get("nivel") == "error" for item in previous_content.get("incidencias", []))
             ):
@@ -175,7 +178,8 @@ def ingest_project(project_directory, database_path, progress=print):
                 document_id, operation = previous["id"], "reutilizado"
                 progress("Sin cambios: se reutiliza el contenido almacenado.")
             else:
-                payload = extract_file(path, progress, digest)
+                options = {'defer_pdf_tables': False} if path.suffix.lower() == '.pdf' and table != 'Papers' else {}
+                payload = extract_file(path, progress, digest, **options)
                 payload["rol"] = role
                 payload["ruta_relativa"] = relative
                 try:

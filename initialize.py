@@ -6,7 +6,7 @@ import sqlite3
 import tkinter as tk
 from tkinter import filedialog
 
-from ui.console_formatting import print_wrapped
+from ui.console_formatting import clear_screen, pause_screen, print_wrapped
 from ui.dataset_structure import read_dataset_structure
 from ui.database_viewer import show_database
 from services.ingestion import ingest_project, select_project
@@ -14,6 +14,7 @@ from storage.structure_repository import ensure_structure_schema
 from storage.table_repository import ensure_table_schema
 from ui.structure_viewer import show_structure_menu
 from ui.table_viewer import show_table_menu
+from ui.project_manager import show_project_manager
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -150,6 +151,7 @@ def select_dataset_directory(current_directory=None):
 
 
 def main():
+    clear_screen()
     dataset_root = load_dataset_root()
     active_project = None
 
@@ -161,13 +163,15 @@ def main():
         print("1. Inicializar la base de datos")
         print("2. Seleccionar el directorio dataset")
         print("3. Leer estructura del dataset")
-        print("4. Seleccionar, extraer y guardar un proyecto")
+        print("4. Primera pasada: extraer proyecto y localizar tablas")
         print("5. Consultar información de la base de datos")
         print("6. Explorar estructura interna de los papers")
-        print("7. Visualizar y archivar tablas del texto extraído")
+        print("7. Segunda pasada: extraer, visualizar y archivar tablas")
+        print('8. Administrar proyectos: releer o eliminar')
         print("0. Salir")
         option = input("Selecciona una opción: ").strip()
-
+        clear_screen()
+        wait_for_result = option in ('1', '2', '3', '4')
         try:
             if option == "1":
                 initialize_database()
@@ -182,6 +186,7 @@ def main():
                 selected_project = select_project(dataset_root)
                 if selected_project is not None:
                     active_project = selected_project
+                    clear_screen()
                     ingest_project(active_project, DATABASE_PATH)
             elif option == "5":
                 show_database(DATABASE_PATH)
@@ -189,13 +194,25 @@ def main():
                 show_structure_menu(DATABASE_PATH)
             elif option == "7":
                 show_table_menu(DATABASE_PATH)
+            elif option == '8':
+                result = show_project_manager(DATABASE_PATH)
+                if result:
+                    if result['accion'] == 'releido':
+                        active_project = Path(result['ruta'])
+                    elif active_project is not None and Path(active_project).resolve() == Path(result['ruta']).resolve():
+                        active_project = None
             elif option == "0":
                 print("Programa finalizado.")
                 break
             else:
-                print("Opción inválida. Elige 1, 2, 3, 4, 5, 6, 7 o 0.")
+                print("Opción inválida. Elige 1, 2, 3, 4, 5, 6, 7, 8 o 0.")
+                wait_for_result = True
         except (OSError, ValueError, sqlite3.Error, tk.TclError) as error:
             print(f"No se pudo completar la operación: {error}")
+            wait_for_result = True
+        if wait_for_result:
+            pause_screen()
+        clear_screen()
 
 
 if __name__ == "__main__":

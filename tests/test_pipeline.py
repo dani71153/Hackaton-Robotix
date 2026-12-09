@@ -149,7 +149,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(payload["estado_extraccion"], "parcial")
         self.assertTrue(any("Conteo de palabras" in item["mensaje"] for item in payload["incidencias"]))
 
-    def test_pdf_extracts_table_cells(self):
+    def test_first_pass_indexes_cells_without_storing_table_values(self):
         path = self.root / "table.pdf"
         with pymupdf.open() as document:
             page = document.new_page()
@@ -162,7 +162,12 @@ class PipelineTests(unittest.TestCase):
                     page.insert_text((60 + column * 100, 120 + row * 30), value)
             document.save(path)
         payload = extract_file(path)
-        self.assertEqual(payload["datos"]["paginas"][0]["tablas"][0]["filas"], [["id", "value"], ["001", "12"], ["002", "24"]])
+        index = payload['datos']['paginas'][0]['tablas'][0]
+        self.assertNotIn('filas', index)
+        self.assertEqual(index['estado_extraccion'], 'pendiente')
+        self.assertEqual(len(index['celdas']), 3)
+        self.assertEqual(len(index['celdas'][0]), 2)
+        self.assertEqual(index['bbox'], [50, 100, 250, 190])
 
     def test_xlsx_keeps_all_sheets_dates_formats_and_formulas(self):
         path = self.root / "book.xlsx"
@@ -509,7 +514,7 @@ class PipelineTests(unittest.TestCase):
             database_viewer, "_print_paginated", return_value=True
         ) as pager:
             database_viewer._show_pdf({"archivo": path.name, "ruta": str(path)}, payload)
-        self.assertIn("cambi\u00f3 desde la extracci\u00f3n", self.output.getvalue())
+        self.assertIn("cambi\u00f3 desde la extracci\u00f3n", pager.call_args.kwargs['heading'])
         self.assertIn("Research results: 12 samples.", pager.call_args.args[0])
 
     def test_open_original_uses_current_page_and_does_not_open_during_tests(self):

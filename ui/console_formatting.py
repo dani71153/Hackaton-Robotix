@@ -1,14 +1,38 @@
 """Presentación de texto y tablas para una terminal de ancho variable."""
 
+import os
 import re
 import shutil
+import sys
 import textwrap
 
 from structure.document_layout import order_blocks as _order_blocks
+from structure.page_reading import is_drop_cap, reading_chunks, text_blocks
 
 
-def terminal_width():
-    return max(1, min(100, shutil.get_terminal_size(fallback=(100, 30)).columns - 2))
+def is_interactive():
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def clear_screen():
+    """Limpia la pantalla interactiva; conserva las salidas redirigidas."""
+    if not is_interactive():
+        return
+    if os.name == 'nt':
+        os.system('cls')
+    else:
+        print('\033[2J\033[H', end='', flush=True)
+
+
+def pause_screen():
+    """Da tiempo para leer un resultado antes de volver a otro menú."""
+    if is_interactive():
+        input('\nEnter para volver: ')
+
+
+def terminal_width(max_width=100):
+    available = max(1, shutil.get_terminal_size(fallback=(100, 30)).columns - 2)
+    return min(max_width, available) if max_width is not None else available
 
 
 def wrap_text(text, width=None, indent=""):
@@ -80,7 +104,8 @@ def pdf_reading_text(page, width=None):
             valid.append(block)
         else:
             unpositioned.append(block)
-    ordered = _order_blocks(valid) + unpositioned
+    chunks = reading_chunks(page)
+    ordered = text_blocks(page, chunks) if chunks is not None else _order_blocks(valid) + unpositioned
     texts = []
     index = 0
     while index < len(ordered):
@@ -89,14 +114,7 @@ def pdf_reading_text(page, width=None):
         if index + 1 < len(ordered):
             following = ordered[index + 1]
             initial, continuation = text.strip(), following["texto"].lstrip()
-            first_box, next_box = block.get("bbox"), following.get("bbox")
-            if (
-                len(initial) == 1 and initial.isalpha() and continuation[:1].islower()
-                and first_box is not None and next_box is not None
-                and len(first_box) == 4 and len(next_box) == 4
-                and abs(first_box[0] - next_box[0]) <= 10
-                and min(first_box[3], next_box[3]) > max(first_box[1], next_box[1])
-            ):
+            if block.get('region_id') == following.get('region_id') and is_drop_cap(block, following):
                 # Una capitular puede ser un bloque separado del resto de la palabra.
                 text = initial + continuation
                 index += 1

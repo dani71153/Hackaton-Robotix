@@ -4,35 +4,13 @@ from collections import Counter
 import hashlib
 import json
 import re
-import unicodedata
 
 from .document_layout import order_blocks
+from .page_reading import reading_chunks
+from .heading_rules import ALIASES, section_key as _key
 
 
-DETECTOR_VERSION = "1.0"
-SECTION_NAMES = {
-    "resumen": ("abstract", "resumen", "summary"),
-    "introduccion": ("introduction", "introduccion", "background", "antecedentes"),
-    "metodos": ("methods", "methodology", "materials and methods", "experimental procedures", "metodos", "metodologia", "materiales y metodos"),
-    "resultados": ("results", "resultados", "findings"),
-    "discusion": ("discussion", "discusion"),
-    "resultados_discusion": ("results and discussion", "resultados y discusion"),
-    "conclusiones": ("conclusion", "conclusions", "conclusiones", "concluding remarks"),
-    "referencias": ("references", "referencias", "bibliography", "bibliografia"),
-    "agradecimientos": ("acknowledgments", "acknowledgements", "agradecimientos"),
-    "financiacion": ("funding", "financiacion", "financial support"),
-    "disponibilidad_datos": ("data availability", "data availability statement", "disponibilidad de datos"),
-    "conflictos_interes": ("competing interests", "conflict of interest", "conflicts of interest", "conflictos de interes"),
-    "suplementos": ("supplementary information", "supplementary material", "supporting information"),
-}
-
-
-def _key(text):
-    text = unicodedata.normalize("NFKD", text).casefold()
-    return "".join(character for character in text if character.isalpha() and not unicodedata.combining(character))
-
-
-ALIASES = {_key(name): category for category, names in SECTION_NAMES.items() for name in names}
+DETECTOR_VERSION = "2.1"
 
 
 def extraction_fingerprint(payload):
@@ -41,7 +19,8 @@ def extraction_fingerprint(payload):
         "version_extractor": payload.get("version_extractor", 1),
         "marcadores": data.get("marcadores", []),
         "paginas": [
-            {key: page.get(key) for key in ("pagina", "ancho", "alto", "texto", "bloques", "tablas")}
+            {**{key: page.get(key) for key in ("pagina", "ancho", "alto", "texto", "bloques", "tablas")},
+             **({key: page[key] for key in ('maquetacion', 'lectura') if key in page})}
             for page in data.get("paginas", [])
         ],
     }
@@ -81,11 +60,26 @@ def _prepare_pages(pages):
             block["_origen"] = f"datos.paginas[{page_index}].bloques[{block_index}]" if page.get("bloques") else f"datos.paginas[{page_index}].texto"
             block["_indice"] = block_index
             blocks.append(block)
+        chunks = reading_chunks(page)
+        by_index = {block['_indice']: block for block in blocks}
+        regional = []
+        if chunks is not None:
+            section_regions = {chunk['region_id'] for chunk in chunks if any(
+                _key(by_index[chunk['bloque']]['_lineas'][index]['texto']) in ALIASES
+                for index in chunk['lineas'])}
+            for chunk in chunks:
+                source = by_index[chunk['bloque']]
+                regional.append({**source, '_inicio': chunk['inicio_caracter'], '_fin': chunk['fin_caracter'],
+                                 '_lineas': [source['_lineas'][index] for index in chunk['lineas']],
+                                 '_region_id': chunk['region_id'], '_rol_region': ('texto' if chunk['rol_region'] == 'nota_pagina' and chunk['region_id'] in section_regions else chunk['rol_region']),
+                                 '_orden_region': chunk['orden_region']})
         positioned = [block for block in blocks if block.get("bbox") and len(block["bbox"]) == 4]
         unpositioned = [block for block in blocks if not (block.get("bbox") and len(block["bbox"]) == 4)]
         height = page.get("alto") or max((block["bbox"][3] for block in positioned), default=1)
         prepared.append({"pagina": page.get("pagina", page_index + 1), "indice": page_index, "alto": height,
-                         "bloques": order_blocks(positioned) + unpositioned, "tablas": page.get("tablas") or []})
+                         "bloques": regional if chunks is not None else order_blocks(positioned) + unpositioned,
+                         "tablas": page.get("tablas") or [], 'lectura_por_regiones': chunks is not None,
+                         'regiones': (page.get('maquetacion') or {}).get('regiones', [])})
     return prepared
 
 
@@ -93,6 +87,8 @@ def _body_size(pages):
     sizes = Counter()
     for page in pages:
         for block in page["bloques"]:
+            if block.get('_rol_region') in ('cabecera', 'pie_pagina', 'margen_lateral', 'autores', 'etiqueta_editorial', 'nota_pagina'):
+                continue
             for line in block["_lineas"]:
                 if line.get("tamano", 0) > 0:
                     sizes[round(line["tamano"], 1)] += len(line["texto"])
@@ -129,11 +125,31 @@ def _title(pages, body_size, metadata):
     for block in first["bloques"]:
         for line in block["_lineas"]:
             box = line.get("bbox")
-            if box and first["alto"] * 0.07 < box[1] < first["alto"] * 0.45 and line.get("tamano", 0) >= max(12, body_size * 1.2):
+            if box and len(_key(line['texto'])) >= 3 and first["alto"] * 0.07 < box[1] < first["alto"] * 0.45 and line.get("tamano", 0) >= max(12, body_size * 1.2):
                 candidates.append((block, line))
     if candidates:
         largest = max(line["tamano"] for _, line in candidates)
         selected = [(block, line) for block, line in candidates if abs(line["tamano"] - largest) < 0.2]
+        # El OCR puede asignar tamaños distintos a dos renglones del mismo título.
+        # Ampliar solo por continuidad del origen y posición, sin absorber autores.
+        pending = [pair for pair in candidates if pair not in selected]
+        while pending:
+            added = []
+            for block, line in pending:
+                if line['tamano'] < largest * 0.85 or _key(line['texto']) in ALIASES:
+                    continue
+                a = line['bbox']
+                if any(block['_origen'] == prior['_origen']
+                       and (line['inicio_caracter'] == previous['fin_caracter']
+                            or previous['inicio_caracter'] == line['fin_caracter'])
+                       and abs(a[0] - previous['bbox'][0]) <= largest
+                       and abs(a[1] - previous['bbox'][1]) <= largest * 1.8
+                       for prior, previous in selected):
+                    added.append((block, line))
+            if not added:
+                break
+            selected.extend(added)
+            pending = [pair for pair in pending if pair not in added]
         selected.sort(key=lambda pair: (pair[1]["bbox"][1], pair[1]["bbox"][0]))
         keys = {(block["_origen"], line["inicio_caracter"]) for block, line in selected}
         return " ".join(line["texto"].strip() for _, line in selected), keys
@@ -147,7 +163,28 @@ def _inside_table(box, tables):
     return any(table.get("bbox") and table["bbox"][0] <= x <= table["bbox"][2] and table["bbox"][1] <= y <= table["bbox"][3] for table in tables)
 
 
-def _heading(line, page, body_size, bookmarks, in_references):
+def _size_heading_boundary(line, source):
+    """Un cambio de tamaño OCR dentro de un párrafo no basta como encabezado."""
+    if source is None:
+        return True
+    text = line['texto'].strip()
+    if text.endswith(('-', '\u00ad', '(')) or re.search(r'\.\s+\S', text):
+        return False
+    lines = _lines(source)
+    before = [other for other in lines if other['fin_caracter'] <= line['inicio_caracter'] and other['texto'].strip()]
+    after = [other for other in lines if other['inicio_caracter'] >= line['fin_caracter'] and other['texto'].strip()]
+    box = line.get('bbox')
+    for neighbor in (before[-1:] + after[:1]):
+        other = neighbor.get('bbox')
+        if not box or not other:
+            return False
+        gap = box[1] - other[3] if neighbor['fin_caracter'] <= line['inicio_caracter'] else other[1] - box[3]
+        if gap < max(1, line.get('tamano', 0) * 0.2):
+            return False
+    return True
+
+
+def _heading(line, page, body_size, bookmarks, in_references, source=None):
     text = line["texto"].strip()
     if not text or len(text) > 150 or _inside_table(line.get("bbox"), page["tablas"]):
         return None
@@ -166,6 +203,8 @@ def _heading(line, page, body_size, bookmarks, in_references):
     if category:
         return {"categoria": category, "nivel": None, "fuente": "encabezado_reconocido", "confianza": "alta" if styled else "media"}
     if not in_references and styled and len(_key(text)) >= 3 and len(text.split()) <= 12 and len(text) <= 100 and not text.endswith((".", ",", ";")):
+        if not line.get('negrita') and not _size_heading_boundary(line, source):
+            return None
         level = len(numbered.group(1).split(".")) if numbered and numbered.group(1)[0].isdigit() else None
         return {"categoria": "otra", "nivel": level, "fuente": "tipografia", "confianza": "media"}
     return None
@@ -223,7 +262,11 @@ def build_structure(payload):
             "tipo": kind, "texto": text, "pagina": page["pagina"], "bbox": _fragment_bbox(source, start, end),
             "orden": len(blocks), "origen": source["_origen"], "inicio_caracter": start, "fin_caracter": end,
             "seccion": section["clave"] if section else None,
-            "metadatos": {"tipo_estimado": True, "unidad_offsets": "caracteres Unicode; inicio inclusivo y fin exclusivo"},
+            "metadatos": {"tipo_estimado": True, "unidad_offsets": "caracteres Unicode; inicio inclusivo y fin exclusivo",
+                          'tamano_fuente': max((line.get('tamano', 0) for line in source['_lineas'] if line['inicio_caracter'] < end and line['fin_caracter'] > start), default=0),
+                          **({key: source[value] for key, value in (
+                              ('region_id', '_region_id'), ('rol_region', '_rol_region'), ('orden_region', '_orden_region')
+                          )} if '_region_id' in source else {})},
         })
         if section:
             for ancestor in stack:
@@ -234,10 +277,16 @@ def build_structure(payload):
             stack = []
         for source in page["bloques"]:
             special = {}
-            cuts = {0, len(source["texto"])}
+            lower, upper = source.get('_inicio', 0), source.get('_fin', len(source['texto']))
+            cuts = {lower, upper}
             for line in _heading_lines(source, body_size):
                 start, end = line["inicio_caracter"], line["fin_caracter"]
                 margin = _margin_kind(line, page, repeated)
+                role = source.get('_rol_region')
+                if role in ('cabecera', 'pie_pagina'):
+                    margin = role
+                elif role in ('autores', 'etiqueta_editorial', 'margen_lateral', 'nota_pagina'):
+                    margin = 'metadatos'
                 if page["indice"] == 0 and _key(line["texto"]) in ("originalarticle", "researcharticle", "reviewarticle"):
                     margin = "metadatos"
                 if margin:
@@ -245,14 +294,14 @@ def build_structure(payload):
                 elif (source["_origen"], start) in title_keys:
                     special[start] = (end, "titulo", line, None)
                 else:
-                    heading = _heading(line, page, body_size, bookmarks, bool(stack and stack[0]["categoria"] == "referencias"))
+                    heading = _heading(line, page, body_size, bookmarks, bool(stack and stack[0]["categoria"] == "referencias"), source)
                     if heading:
                         special[start] = (end, "encabezado", line, heading)
                 if start in special:
                     cuts.update((start, end))
             for match in re.finditer(r"\n[ \t]*\n", source["texto"]):
                 for boundary in (match.start(), match.end()):
-                    if not any(start < boundary < record[0] for start, record in special.items()):
+                    if lower < boundary < upper and not any(start < boundary < record[0] for start, record in special.items()):
                         cuts.add(boundary)
             ordered_cuts = sorted(cuts)
             for start, end in zip(ordered_cuts, ordered_cuts[1:]):
@@ -267,7 +316,10 @@ def build_structure(payload):
                         if heading["nivel"] is not None:
                             level = heading["nivel"]
                         elif category != "otra":
-                            abstract_child = stack and stack[0]["categoria"] == "resumen" and page["pagina"] == stack[0]["pagina_inicio"] and category in ("introduccion", "metodos", "resultados", "conclusiones")
+                            abstract_child = (stack and stack[0]["categoria"] == "resumen"
+                                              and page["pagina"] == stack[0]["pagina_inicio"]
+                                              and category in ("introduccion", "metodos", "resultados", "conclusiones")
+                                              and _key(line['texto']) not in ('materialsandmethods', 'materialesymetodos', 'experimentalprocedures'))
                             level = 2 if abstract_child else 1
                         else:
                             level = stack[0]["nivel"] + 1 if stack else 1
@@ -304,6 +356,10 @@ def build_structure(payload):
                 "seccion": owner, "datos": table,
                 "metadatos": {"representacion": "tabla_detectada", "asignacion": "seccion_del_texto_superpuesto" if owners else "sin_asignar"},
             }
+            table_block['metadatos']['regiones'] = [region['region_id'] for region in page['regiones'] if table_index in region.get('tablas', [])]
+            if table.get('version_indice') == 1:
+                table_block['metadatos']['representacion'] = 'indice_tabla'
+                table_block['metadatos']['estado_extraccion'] = 'pendiente'
             if owners:
                 blocks.insert(blocks.index(owners[-1]) + 1, table_block)
             else:
@@ -318,6 +374,8 @@ def build_structure(payload):
             "metodo": "marcadores, encabezados reconocidos, tipografía y posición; requiere revisión humana",
             "tamano_texto_base": body_size, "bloques_sin_seccion": sum(block["seccion"] is None for block in blocks),
             "tipografia_disponible": bool(body_size),
+            'paginas_con_lectura_regional': [page['pagina'] for page in pages if page['lectura_por_regiones']],
+            'regiones': sum(len(page['regiones']) for page in pages),
             "advertencias": [] if sections else ["No se identificaron secciones con evidencia suficiente; los bloques se conservan sin asignar."],
             "limites": "Las categorías son sugerencias. No se infieren objetivos, población, métodos científicos ni hallazgos a partir del encabezado.",
         },
