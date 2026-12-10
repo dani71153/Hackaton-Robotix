@@ -1,22 +1,51 @@
 # Estructura del proyecto y decisiones de organización
 
-Actualizado: 8 de diciembre de 2026.
+Actualizado: 9 de diciembre de 2026.
 
 El proyecto permite seleccionar un dataset, extraer un proyecto científico a la vez, guardar sus archivos en SQLite y explorar la estructura interna de sus papers. Los PDF registrados en `Papers` se procesan en dos pasadas: primero se extraen el texto y las ubicaciones de tablas; después se leen las celdas de esas regiones. Cada tabla se consulta y archiva por separado. El código está separado por responsabilidades para incorporar nuevos formatos, mejorar la detección documental y ampliar las consultas de consola de forma independiente.
 
-El repositorio versiona el código, las pruebas, la documentación y el dataset de ejemplo existente. `database.db`, sus archivos auxiliares, `backups/`, `reports/` y `exports/` son datos de ejecución local y quedan excluidos mediante `.gitignore`. La aplicación crea la base de datos desde la opción `1` del menú; los informes y exportaciones se generan al utilizar sus opciones. Esta separación permite publicar el MVP sin incorporar nuevas copias de la base de datos ni resultados de pruebas. Los archivos locales existentes se conservan al retirarlos del índice de Git.
+La opción `9` implementa la fase 1 de extracción de afirmaciones con alcance configurable, la fase 2 de verificación provisional y la fase 3 de revisión complementaria. La primera envía juntas las partes elegidas con un único índice por solicitud. La segunda recupera bloques asociados y conserva veredictos y citas. La tercera agrupa los bloques pendientes en lotes, guarda hallazgos con su procedencia individual y propone relaciones mediante búsquedas locales. Extracción y verificación tienen indicadores independientes.
+
+La opción `10` implementa la fase 5: expedientes por paper en JSON y HTML, con índice de colección, métricas, citas y pendientes. Consulta exclusivamente los datos guardados y genera versiones nuevas en `outputs/`, sin llamadas a IA ni modificaciones en SQLite. También se puede abrir con `o` desde el menú del paper, la fase 2 y la revisión complementaria.
+
+El paquete de publicación incluye código, pruebas y documentación. `dataset/`, las bases SQLite, sus archivos auxiliares, `backups/`, `reports/`, `exports/` y `outputs/` corresponden a la instalación local. `start.bat` y `start.sh` crean el entorno virtual y ejecutan el launcher, que inicializa los directorios y el esquema. Se conserva la inicialización manual desde la opción `1` del menú avanzado. Para publicar sin bases de datos de commits antiguos, usa el paquete de código como raíz de un repositorio nuevo.
+
+## Launcher de revisión
+
+Ejecuta `python launcher.py` desde el entorno del proyecto. `c` configura rutas, selección individual, múltiple o completa de PDFs, alcance y revisión complementaria. Los proyectos se descubren por `paper.pdf`. Seleccionar uno de sus PDFs prepara los archivos del proyecto y limita las llamadas de IA a los papers seleccionados. El alcance manual toma los IDs de la estructura guardada para cada PDF. `s` guarda las preferencias en `launcher.json` y `a` abre el menú avanzado con las rutas y el proveedor del launcher. `python initialize.py` sigue abriendo el menú original.
+
+`k` permite ingresar una clave oculta para la sesión o guardarla en el almacén nativo. En Windows se usa el [Administrador de credenciales](https://learn.microsoft.com/en-us/windows/win32/api/wincred/nf-wincred-credwritew). En otros sistemas se utiliza un backend nativo de [keyring](https://keyring.readthedocs.io/en/stable/). También se puede usar la variable de entorno indicada en el perfil. Gemini conserva la lectura de `.env` para su endpoint oficial. El JSON de preferencias guarda la referencia a la credencial y permite usar perfiles separados con `--config ruta.json`. Para un servidor compatible local sin autenticación, indica `-` en el nombre de la variable de entorno.
+
+`v` o `python launcher.py --check` comprueban la conexión con una generación corta de JSON de prueba que puede consumir tokens. `r` inicia o reanuda el flujo con confirmación. `python launcher.py --run` ejecuta la configuración guardada directamente y devuelve código 0 al completar, 1 si hay errores o resultados parciales, y 130 si se interrumpe. El launcher valida dependencias de los formatos presentes y prepara el esquema en modo aditivo. Antes de la primera generación nueva comprueba la conexión. Cuando todo está guardado, puede exportar expedientes sin usar el proveedor.
+
+`services/automatic_review.py` reutiliza la ingestión, la estructura interna, la extracción de tablas, la extracción de afirmaciones y la verificación provisional. Si se activa la revisión complementaria, procesa los bloques pendientes y vuelve a verificar las afirmaciones nuevas o las que tengan evidencia actualizada. SQLite conserva los intentos, citas y hallazgos. Una nueva ejecución con la misma configuración reusa los resultados vigentes y puede recuperar respuestas ya pagadas cuya validación local ahora es exitosa. Un error en un paper queda registrado y se continúa con los demás.
+
+La carpeta de salida recibe el índice HTML y expedientes JSON/HTML de los análisis seleccionados, junto con `ejecucion_<id>.json` y `ejecucion_<id>.jsonl`. El resumen incluye coberturas, consumo nuevo y costos estimados. La prueba de conexión se contabiliza por separado. Las tarifas se configuran en USD por millón de tokens. La referencia existente de Gemini está disponible para su modelo y endpoint registrados. Las tarifas o contabilidades faltantes se presentan como N/D. Se reintentan rechazos explícitos por cuota y, para Anthropic, saturación. El plazo total cubre también esos reintentos.
+
+`ia_integration/providers.py` implementa el contrato compartido por [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create), [Anthropic Messages](https://platform.claude.com/docs/en/api/messages/create), [Mistral Chat Completions](https://docs.mistral.ai/api/endpoint/chat), [Gemini generateContent](https://ai.google.dev/api/generate-content) y servidores compatibles con OpenAI. Para los modelos que emplean su propia temperatura, elige `auto`. Los compatibles permiten configurar `response_format` y el campo del límite de salida. Las respuestas pasan por los mismos validadores de afirmaciones, citas y evidencia que el menú avanzado.
 
 ## Árbol actual
 
 ```text
 Robotix Hackathon/
 ├── initialize.py
+├── launcher.py
 ├── requirements.txt
 ├── .gitignore
+├── .env.example
+├── .env                    # Configuración privada local, excluida de Git
 ├── config.json
 ├── database.db
 ├── docs/
 │   └── ESTRUCTURA.md
+├── ia_integration/
+│   ├── __init__.py
+│   ├── client.py
+│   ├── providers.py
+│   ├── analysis.py
+│   ├── complementary.py
+│   ├── table_evidence.py
+│   └── logical_verification.py
 ├── extractors/
 │   ├── __init__.py
 │   ├── dispatcher.py
@@ -32,8 +61,10 @@ Robotix Hackathon/
 │   └── text_extractor.py
 ├── services/
 │   ├── __init__.py
+│   ├── automatic_review.py
 │   ├── ingestion.py
 │   ├── project_service.py
+│   ├── review_report.py
 │   ├── structure_service.py
 │   ├── page_layout_service.py
 │   ├── table_extraction_service.py
@@ -63,10 +94,23 @@ Robotix Hackathon/
 │   ├── page_layout_viewer.py
 │   ├── dataset_structure.py
 │   ├── project_manager.py
+│   ├── review_report_viewer.py
 │   ├── structure_viewer.py
 │   ├── structure_reading.py
 │   └── table_viewer.py
 ├── tests/
+│   ├── test_table_evidence.py
+│   ├── test_logical_verification.py
+│   ├── verification_fixtures.py
+│   ├── test_review_reports.py
+│   ├── test_complementary_batches.py
+│   ├── test_complementary_review.py
+│   ├── test_extraction_scope.py
+│   ├── test_claims_migration.py
+│   ├── test_project_browser.py
+│   ├── test_ia_phase1.py
+│   ├── test_ia_phase2.py
+│   ├── test_ia_integration.py
 │   ├── test_console_navigation.py
 │   ├── test_pipeline.py
 │   ├── test_project_manager.py
@@ -84,12 +128,15 @@ Robotix Hackathon/
 ├── dataset/
 ├── reports/
 ├── backups/
+├── runtime/
+│   └── ia/                 # Bloqueos temporales de solicitudes activas, fuera de Git
 ├── exports/
+├── outputs/                # Expedientes JSON/HTML de fase 5, fuera de Git
 ├── .venv/
 └── __pycache__/
 ```
 
-`dataset/`, `reports/`, `backups/` y `exports/` contienen las fuentes, informes, respaldos y tablas archivadas. `.venv/` contiene el entorno Python. Los directorios `__pycache__/` se generan automáticamente y también pueden aparecer dentro de los paquetes.
+`dataset/`, `reports/`, `backups/` y `exports/` contienen las fuentes, informes de extracción, respaldos y tablas archivadas. `outputs/` conserva los expedientes de revisión y sus versiones; estos archivos constituyen instantáneas independientes de la base de datos. `runtime/ia/` contiene bloqueos temporales de ejecución, excluidos de Git; no guarda claves ni contenido científico. `.venv/` contiene el entorno Python. Los directorios `__pycache__/` se generan automáticamente y también pueden aparecer dentro de los paquetes.
 
 ## Responsabilidades y razones
 
@@ -100,9 +147,11 @@ Robotix Hackathon/
 | `services/` | Coordinación del recorrido, extracción, guardado y generación de estructuras. | Reúne el flujo de trabajo y permite reutilizarlo desde otra interfaz en el futuro. |
 | `storage/` | Esquema, consultas, transacciones y persistencia. | Centraliza las reglas de integridad, la identificación de archivos y la conservación de versiones. |
 | `structure/` | Detección de secciones, organización de bloques y orden de lectura. | La organización del documento constituye una capa propia, que puede mejorar conservando la procedencia del contenido. |
+| `ia_integration/` | Cliente Gemini, fases 1 y 2, control lógico y revisión complementaria. | `client.py` concentra HTTPS y consumo; `analysis.py` coordina los flujos; `complementary.py` reúne la revisión reanudable y búsqueda local; `logical_verification.py` define el contrato y las restricciones contra razonamientos circulares; `table_evidence.py` selecciona las matrices existentes y reconstruye las referencias a sus celdas. |
 | `ui/` | Presentación e interacción en consola. | El ajuste de párrafos, columnas y tablas se aplica a la visualización; los datos fuente siguen disponibles para comparación. |
 | `tests/` | Pruebas de extracción, almacenamiento, migración, navegación y trazabilidad. | Permite comprobar los cambios con bases temporales y casos controlados. |
 | `docs/` | Documentación de la organización y sus decisiones. | Conserva dentro del proyecto el contexto necesario para mantenerlo. |
+| `outputs/` | Expedientes e índices JSON/HTML generados localmente. | Mantiene los informes versionados separados del código, del dataset y de la base operativa. |
 
 ### Función de los módulos
 
@@ -141,7 +190,7 @@ En `structure/`, [paper_structure.py](../structure/paper_structure.py) propone u
 
 [table_headers.py](../structure/table_headers.py) reconstruye un árbol de grupos, subgrupos y columnas finales desde las líneas posicionadas. Une rótulos multilínea, conserva encabezados independientes de distintas alturas y separa las medidas del encabezado. La propuesta solo se acepta cuando todas las columnas tienen una ruta inequívoca y el texto original queda cubierto.
 
-En `ui/`, `dataset_structure.py` muestra el árbol del dataset; `database_viewer.py` permite leer los archivos extraídos; `structure_viewer.py` permite explorar secciones, bloques, perfiles y versiones. `structure_reading.py` prepara su vista de lectura continua, separada de los menús y de la clasificación persistida. `page_layout_viewer.py` muestra regiones y separadores, permite leer una subparte o abrir su mapa y recorte. `table_viewer.py` permite seleccionar una tabla de la extracción guardada, recorrer sus filas y columnas y archivarla individualmente. `console_formatting.py` adapta párrafos, paneles y tablas al ancho de la terminal.
+En `ui/`, `dataset_structure.py` muestra el árbol del dataset; `database_viewer.py` permite leer archivos extraídos y explorar las tablas SQLite relacionadas con un proyecto; `structure_viewer.py` permite explorar secciones, bloques, perfiles y versiones. `structure_reading.py` prepara su vista de lectura continua, separada de los menús y de la clasificación persistida. `page_layout_viewer.py` muestra regiones y separadores, permite leer una subparte o abrir su mapa y recorte. `table_viewer.py` permite seleccionar una tabla de la extracción guardada, recorrer sus filas y columnas y archivarla individualmente. `console_formatting.py` adapta párrafos, paneles y tablas al ancho de la terminal.
 
 Los archivos `__init__.py` identifican las carpetas como paquetes de Python. Los módulos usan imports de esos paquetes y el programa se inicia desde la raíz.
 
@@ -193,6 +242,15 @@ La importación trabaja dentro del proyecto seleccionado. Los archivos generales
 | `Bloques` | Texto, tipo, página, coordenadas, orden y referencia precisa a la extracción de origen. |
 | `ExtraccionesTabla` | Matrices de la segunda pasada o errores, vinculados al bloque, PDF, índice y versión del extractor; incluye intentos. |
 | `TablasArchivadas` | Revisiones de una región tabular: matriz JSON, método, huella, carpeta de exportación, manifiesto y revisión manual. |
+| `AnalisisSemanticos` | Intentos de análisis: estructura, proveedor, modelo, versión de instrucciones, entrada, respuesta, consumo informado, incidencias y estado. |
+| `Afirmaciones` | Registro único: UUID, análisis, estructura, ID del modelo, afirmación, fragmento literal de página 1, offsets y utilidad. `formato` distingue fase 1 de registros históricos conservados en `datos_historicos`. |
+| `BloquesCandidatosAfirmacion` | Candidatos de la fase 1 con pertinencia pendiente o revisada; no son evidencias verificadas. |
+| `VerificacionesAfirmacion` | Intentos individuales de fase 2: afirmación y estructura, pasada, modelo, contexto, respuesta original, veredicto provisional, justificación, limitaciones, faltantes, consumo y errores. |
+| `RevisionBloques` | Seguimiento por intento y bloque enviado: Pendiente/Revisado/Error e indicador de uso como evidencia. |
+| `CitasVerificacion` | Fragmentos literales aceptados, offsets Unicode y relación con el bloque consultado de una verificación. |
+| `ExtraccionesBloqueIA` | Seguimiento de cada bloque y pasada, vinculado a la solicitud compartida. Conserva también los intentos históricos que tenían una llamada propia por bloque. |
+| `OrigenesAfirmacion` | Todos los fragmentos de procedencia de una afirmación consolidada: intento, ID local de respuesta, bloque y offsets. |
+| `SolicitudesExtraccionIA` | Una fila por llamada real de extracción: lote, bloques enviados, respuesta original, incidencias, consumo, costos y estado. |
 
 `Secciones.padre_id` expresa la jerarquía de subsecciones. `Bloques.seccion_id` puede ser nulo: el texto que no se logra asignar conserva su identidad y procedencia. Las claves foráneas compuestas impiden relacionar un bloque o una sección hija con una sección de otra estructura.
 
@@ -208,9 +266,321 @@ Cada versión de `EstructurasPaper` guarda:
 
 Cada bloque textual incluye `origen`, `inicio_caracter` y `fin_caracter`. Los offsets son índices de caracteres Unicode de Python, con inicio inclusivo y fin exclusivo, dentro del texto señalado por `origen`. Esto permite volver al fragmento exacto que sustentará una futura vinculación de sintaxis.
 
+### Identificación de afirmaciones con Gemini
+
+El flujo actual usa `fase1.lotes.2`: envía todo el alcance seleccionado junto en una solicitud, con los IDs de los bloques y un índice completo. Si no cabe en el límite configurado, lo divide en lotes grandes. Primera página es el alcance predeterminado y la opción `6` permite generar previamente la estructura. No relee el PDF, extrae matrices ni interpreta imágenes. Los formatos anteriores `fase1.0`, `fase1.bloques.1` y `fase1.lotes.1` conservan su historial, fragmentos, consumo y lectores, sin convertir sus registros ni reenviarlos. La ruta de primera página sin configuración utiliza `fase1.1` con el mismo criterio científico de extracción.
+
+#### Criterio consistente de extracción
+
+`CLAIM_EXTRACTION_CRITERIA` define un criterio común para las dos rutas de fase 1: **una afirmación por resultado científico independiente**. Recorre el texto seleccionado e incluye resultados cuantitativos, cualitativos, descriptivos, comparativos, asociativos o teóricos y conclusiones comprobables, también secundarios, negativos o no significativos. Los resultados con diferentes modelos, ajustes, poblaciones, periodos, comparadores o desenlaces se separan. La estimación, las cifras de los grupos, las unidades, el intervalo y el valor P de una misma comparación permanecen juntos.
+
+Una conclusión compuesta se divide si sus partes pueden evaluarse independientemente; por ejemplo, capacidad predictiva y mejora de predicción son dos proposiciones distintas. Una conclusión general no sustituye resultados específicos. Solo se agrupan repeticiones del mismo resultado con las mismas condiciones; se conservan cifras, incertidumbre y limitaciones, sin inferir ausencia de efecto a partir de falta de significación. Se permite compartir un fragmento literal entre varias afirmaciones independientes. Los metadatos, objetivos, hipótesis o pasos metodológicos por sí solos no se convierten en hallazgos.
+
+La IA revisa dentro de su misma respuesta si omitió resultados o fusionó modelos; no se añade otra llamada ni se fija una cantidad de afirmaciones. El esquema JSON y la validación literal mantienen su forma. Este criterio reduce la ambigüedad de la selección, pero su cumplimiento semántico depende del modelo y no demuestra exhaustividad. Las versiones nuevas distinguen el criterio de las extracciones previas; los resultados y verificaciones ya guardados permanecen consultables. No se incorpora comparación entre extracciones ni un nuevo indicador de cobertura de afirmaciones.
+
+`ia_integration/client.py` conserva una solicitud HTTPS a Gemini mediante `urllib` y `json` de la biblioteca estándar. Lee `GEMINI_API_KEY`, `GEMINI_MODEL` y `GEMINI_TIMEOUT_SECONDS` desde el `.env` situado junto a `initialize.py`; el entorno existente tiene prioridad. El modelo inicial es `gemini-3.8-flash`. La plantilla `.env.example` se comparte sin credenciales y el archivo privado queda fuera de Git. El lector admite comentarios, comillas y UTF-8 con o sin BOM, sin ejecutar contenido ni expandir variables. Las credenciales solo viajan en una cabecera HTTPS.
+
+`ia_integration/analysis.py` reúne contexto, esquema, validación, guardado, revisión, historial y seguimiento de las fases 1 y 2. `complementary.py` añade la fase 3 reutilizando su transporte, bloqueos, contador de consumo y verificación. La fase 1 mantiene su alcance de texto e índice. La fase 2 incorpora matrices guardadas relacionadas mediante `table_evidence.py`; conserva el lector histórico y trabaja con SQLite sin enviar el PDF original.
+
+`prepare_extraction_context()` resuelve el alcance y guarda configuración, contrato, índice, textos originales y plan de lotes en `AnalisisSemanticos.entrada_json`. `_extraction_batch_context()` construye una entrada con `bloques`, una lista compacta de `bloque_id` y `texto`, y un solo `indice_bloques`. El índice incluye IDs, páginas, tipos y secciones de toda la estructura; `secciones` aporta nombres y jerarquía. Coordenadas, offsets y demás metadatos se conservan localmente en las instantáneas. No se duplican en cada texto ni se envían datos externos al alcance elegido.
+
+La respuesta tiene exclusivamente esta estructura:
+
+```json
+{
+  "afirmaciones": [
+    {
+      "id": "A1",
+      "afirmacion": "El estudio informa de una asociación.",
+      "fragmento_original": "We observed an association.",
+      "bloques_relacionados": []
+    }
+  ]
+}
+```
+
+El ejemplo ilustra el formato, que se conserva en cada respuesta: el fragmento debe existir en uno de los bloques enviados. El ID del modelo A1, A2, etc. es único dentro de esa respuesta. La consolidación asigna un UUID global y un ID A1, A2, etc. dentro del análisis; el ID local del modelo se conserva en cada procedencia y en el JSON original. No se exigen títulos, tipos de hallazgo, descripciones de evidencia ni veredictos científicos.
+
+Se comprueban la forma exacta, tipos, campos requeridos, IDs únicos, afirmaciones no vacías y una lista de enteros únicos para candidatos. El decodificador rechaza claves JSON duplicadas y constantes no válidas como NaN. Cada fragmento debe coincidir de manera exacta e inequívoca con el texto original de uno de los bloques enviados, incluidos espacios, saltos y símbolos; la fase 1 no corrige OCR ni aplica la localización tolerante a maquetación de la fase 2. Los offsets Unicode son relativos al bloque, con inicio inclusivo y fin exclusivo. Los análisis históricos mantienen sus offsets relativos a `primera_pagina.texto`.
+
+Todo candidato debe existir en el índice enviado de la misma estructura. `[]` es válido y no indica error ni falta de evidencia. La existencia se valida por código; la pertinencia semántica y la utilidad no se dan por demostradas. Empiezan como `pendiente` y pueden revisarse en consola. No se realizan llamadas adicionales para evaluarlas.
+
+#### Configurar el alcance y procesar bloques
+
+En `9 → paper → a` se marcan partes completas del documento con casillas `[x]` y `[ ]`: `1` primera página, `2` abstract, `3` resultados, `4` discusión, `5` conclusiones y `6` documento completo. Primera página está marcada inicialmente. Un número marca o desmarca esa parte; varios separados por comas marcan todas las partes indicadas sin borrar las demás. La selección activa y la cantidad de bloques únicos se muestran después de cada cambio. `t` marca las cinco partes principales disponibles; `l` limpia la selección; `g` o Enter guarda y `0` cancela conservando la configuración anterior. Las secciones no disponibles se indican y no pueden añadirse. No es necesario elegir IDs de bloques para usar estas combinaciones.
+
+`b` abre la selección avanzada opcional de bloques individuales. Acepta IDs SQLite como `3822, ID4257`, y `i` permite ver el índice; no se utilizan las claves internas B0001. Dentro de esa opción, `0` quita los bloques individuales y Enter los conserva. Las partes completas y los bloques avanzados pueden combinarse, conservando la eliminación de duplicados. La opción avanzada queda separada de las casillas principales.
+
+Las selecciones por sección utilizan su categoría y todas sus subsecciones. Si hay varios apartados de la misma categoría, se incluyen todos. Las combinaciones se resuelven como una unión de IDs únicos ordenados por su posición documental: primera página + abstract no vuelve a enviar bloques compartidos. Los IDs de otra estructura y las selecciones no disponibles se rechazan. Los bloques vacíos permanecen en el índice y se registran como sin texto, pero no generan una llamada. Un alcance sin texto no se envía. Si la primera página no es legible, puede elegirse otro alcance disponible sin sustituir silenciosamente esa página.
+
+`run_scoped_extraction()` envía una generación para toda la selección cuando cabe. `_plan_extraction_batches()` mide el JSON exacto que acepta el cliente, con el mismo escapado Unicode y separadores. Solo cuando excede `MAX_INPUT_CHARACTERS` (250.000 por defecto), empaqueta los bloques en lotes grandes en orden documental. No repite ni pierde bloques, no corta su texto y no lo trunca. Cada lote lleva una sola copia del índice. Si un bloque o el índice no pueden caber, se informa antes de solicitar una generación.
+
+Antes de confirmar se muestran solicitudes pendientes, bloques seleccionados, entrada prevista total y costo de entrada. La previsión usa las solicitudes agrupadas reales: una selección con 959 bloques puede ser una sola llamada. El tope de salida se multiplica por solicitudes, no por bloques. `c` cuenta la entrada con `countTokens` una vez por lote pendiente, sin generar afirmaciones. El programa explica cuando ha sido necesario dividir el contenido y por qué; un cambio de selección o fuente después de confirmar impide continuar con ese contexto.
+
+`n` reutiliza un análisis completo del mismo alcance, modelo, estructura y contrato. Si quedó incompleto, solicita confirmar la continuación y omite los lotes completados. Un reintento crea una nueva pasada de solicitud y de los bloques de ese lote, conservando respuestas y consumo anteriores. `r` crea otro análisis. La secuencia se detiene ante un error o interrupción. Un JSON parcial guarda las propuestas aceptadas y las incidencias; sus bloques requieren revisión y no cuentan como completados. Una lista de afirmaciones vacía puede completar correctamente un lote.
+
+`recover_interrupted_analyses()` comprueba el bloqueo del análisis y el de cada solicitud. Tras un cierre brusco marca como errores las solicitudes sin bloqueo y sus bloques asociados, sin reenviar ni suponer consumo cero. Los lotes restantes quedan pendientes de continuación manual. También recupera los intentos históricos por bloque. Un bloqueo activo impide duplicar la ejecución, incluso con `r`. Una respuesta tardía no puede recrear un análisis eliminado ni modificar otro que reutilice su ID numérico.
+
+#### Consolidación y procedencia
+
+`_claim_key()` agrupa afirmaciones de texto coincidente al reducir secuencias de espacios e ignorar mayúsculas. No elimina cifras, puntuación, símbolos ni negaciones. Las paráfrasis o variantes con otro enunciado se mantienen separadas: esta consolidación es textual, no un juicio de equivalencia semántica y no requiere otra llamada de IA.
+
+Una afirmación agrupada permanece como una fila en `Afirmaciones`. El JSON de la IA mantiene `id`, `afirmacion`, `fragmento_original` y `bloques_relacionados`. Se localiza el fragmento literalmente en los bloques enviados; si aparece de forma inequívoca en varios bloques, se conservan todos esos orígenes. No se concatenan bloques para fabricar una cita y una coincidencia ambigua dentro de un bloque se rechaza. `OrigenesAfirmacion` conserva fragmentos, offsets, bloques e ID local de respuesta. Cada origen apunta al seguimiento del bloque, vinculado a la solicitud original. El JSON original se guarda una vez por llamada; el principal conserva su primer fragmento y los candidatos se unen sin sobrescribir revisiones manuales.
+
+En el resultado, `j` abre el JSON consolidado con el formato actual; `x` muestra cobertura, bloques, estados y pasadas. Desde `x`, un ID de intento abre su respuesta original y su consumo. Las fichas muestran todas las procedencias, su página real y la sección correspondiente. `f` abre la fase 2, que recibe también `fuentes_originales` para las afirmaciones de este formato y comprueba cada referencia contra su bloque y el JSON original del intento. Las fuentes de análisis históricos continúan referidas a su primera página. Nuevas procedencias cambian el contexto de verificación: se conservan los veredictos previos como historial y se distinguen de los vigentes.
+
+#### Coberturas independientes
+
+La cobertura de extracción de la selección es `bloques únicos completados / bloques con texto seleccionados × 100`. También se muestra la cobertura documental de extracción: `bloques únicos completados / todos los bloques de la estructura × 100`. Los parciales, errores, pendientes y bloques sin texto no aumentan esos numeradores. Por ello, completar todos los bloques legibles puede llegar al 100% de la selección sin implicar el 100% del documento.
+
+La cobertura de verificación sigue contando bloques únicos declarados como consultados en respuestas de fase 2 validadas, con contexto vigente. Extraer una afirmación o un bloque no lo marca como verificado. La pantalla de fase 2 presenta la cobertura de extracción en un cuadro independiente y permite abrir la revisión complementaria con `c`.
+
+`SolicitudesExtraccionIA` registra cada llamada real una sola vez, junto con sus bloques, respuesta original, incidencias y contabilidad. `ExtraccionesBloqueIA.solicitud_extraccion_id` permite que cientos de bloques compartan esa solicitud sin duplicar respuesta ni costos. El campo se añade de forma nullable para conservar los intentos antiguos, cuyo JSON y consumo siguen en la fila de bloque. Los acumulados suman solicitudes nuevas, llamadas históricas y verificaciones; excluyen contenedores, pendientes y seguimientos enlazados ya contados. Los desconocidos continúan N/D. La eliminación respaldada incluye primero procedencias y seguimientos y luego solicitudes, sin afectar otros proyectos.
+
+Para compatibilidad, `run_analysis()` sin `configuration` conserva el contrato antiguo de una sola primera página. El menú utiliza `configuration` y el flujo por bloques. Con el alcance predeterminado, `n` puede abrir un resultado histórico ya pagado si no existe uno por bloques; no inventa cobertura retrospectiva. `r` permite iniciar el formato nuevo sin modificar aquel historial.
+
+`Afirmaciones` guarda UUID global, ID del modelo, enunciado, fragmento, offsets y utilidad. `BloquesCandidatosAfirmacion` relaciona cada afirmación con sus candidatos y su pertinencia, mediante claves foráneas compuestas que impiden mezclar estructuras. Esta tabla sigue separada porque una afirmación puede tener varios candidatos, cada uno con su revisión. Una ubicación candidata no es una cita que sustente o verifique una afirmación.
+
+El esquema actual tiene **22 tablas**: las 18 de estructura, extracción y verificación existentes, tres de revisión complementaria por bloque y una de solicitudes complementarias por lote. Se crean de forma aditiva, con respaldo previo cuando existen análisis persistidos. La columna nullable `RevisionesComplementarias.solicitud_revision_id` enlaza los bloques de un lote y conserva los registros individuales anteriores. No se reescriben respuestas, afirmaciones, costos ni verificaciones anteriores.
+
+Los registros del enfoque antiguo reciben `formato=historico` y un UUID estable derivado de la solicitud y el ID anterior. `datos_historicos` conserva íntegramente la fila antigua y sus fuentes textuales o celdas, incluidos IDs, títulos, condiciones, revisiones, citas, offsets, índices y valores JSON. No se inventan fragmentos de primera página ni se convierten esas fuentes en candidatos de fase 1. El visor histórico puede seguir mostrándolas; el explorador permite consultar también el JSON archivado. `AnalisisSemanticos`, sus respuestas originales y su consumo no se reescriben. La migración no cambia el contexto ni la versión del prompt: los resultados de fase 1 conservan su caché y no requieren otra llamada a Gemini.
+
+La importación vuelve a comprobar página e índice contra la versión guardada antes de confirmar. Un cambio de fuente o índice revierte el guardado. Una propuesta con cita o candidato inválido se conserva en el JSON original y en las incidencias, pero no pasa al conjunto aceptado. Los JSON estructuralmente inválidos también se conservan para diagnóstico cuando están disponibles. La respuesta completa, la entrada exacta reconstruible, las instrucciones y el consumo quedan asociados a la solicitud.
+
+La lectura de los bloques candidatos y los veredictos provisionales están disponibles en la fase 2. Completar la fase 1 no implica haber revisado métodos, tablas, figuras, suplementos, datos o código.
+
+`test_ia_phase1.py` cubre este contrato con respuestas simuladas: envío exclusivo de la primera página y metadatos completos, estructura previa obligatoria, citas estrictas, IDs duplicados o ajenos, listas vacías válidas, conservación del JSON inválido, cambios de fuente, UUID estables y revisión manual sin veredictos. También comprueba la eliminación respaldada, las claves foráneas, la navegación y las interrupciones. `test_ia_integration.py` cubre transporte, costos, concurrencia y recuperación; `test_claims_migration.py` cubre la compatibilidad histórica.
+
+Antes de enviar se presentan paper, modelo, estructura, alcance, número de bloques únicos e índice completo, y previsión del costo conjunto. Se pide confirmar las solicitudes previstas. Se conserva el límite de 250.000 caracteres y 16.000 tokens de salida por solicitud; no se trunca el índice ni el bloque. Un contexto demasiado grande se informa antes de enviarlo. Las respuestas incompletas, bloqueadas o inválidas conservan diagnósticos y consumo conocido. No hay reintentos automáticos.
+
+El límite total de espera por generación es de 300 segundos, configurable mediante `GEMINI_TIMEOUT_SECONDS` entre 30 y 1800. Abarca la conexión, la espera de cabeceras, la lectura y el procesamiento de la respuesta; no limita la validación ni el guardado posteriores en SQLite. Se controla con un reloj monotónico y esperas locales de hasta 50 milisegundos, independientemente del timeout por operación bloqueante de `urllib`. El menú y el mensaje de inicio muestran el límite configurado. La consulta explícita `countTokens` mantiene el timeout por operación de red.
+
+Mientras espera, la consola informa cada diez segundos del tiempo transcurrido y de la etapa de transporte: conexión HTTPS, envío, espera de cabeceras o lectura. Es un indicador de espera local, no un porcentaje de trabajo del modelo. Un hilo auxiliar realiza una sola solicitud HTTPS; el principal atiende `Ctrl+C`, muestra el progreso y aplica el plazo total. Esto evita que una operación bloqueante de red en Windows retrase la atención a Ctrl+C hasta el timeout. El hilo auxiliar nunca escribe SQLite, reintenta ni acepta resultados por su cuenta.
+
+Al cancelar o agotar el plazo se solicita el cierre del socket de esa petición cuando ya está disponible. Si sigue bloqueada una operación previa, como resolver DNS o negociar TLS, el hilo principal vuelve igualmente al manejo del error; al terminar la conexión, el auxiliar comprueba la cancelación antes de enviar el POST. Toda respuesta tardía queda descartada y no puede modificar un intento finalizado. La cancelación es local: no garantiza que Gemini detenga una solicitud que ya recibió ni permite deducir su facturación.
+
+Cada solicitud nueva conserva un bloqueo del sistema operativo en `runtime/ia/<solicitud_id>.lock` desde antes de registrar `en_proceso` hasta guardar el resultado o cerrar el error. El seguimiento queda en `AnalisisSemanticos.metadatos_json.ejecucion`. En Windows se utiliza `msvcrt.locking` y en otros sistemas `fcntl.flock`, ambos de la biblioteca estándar. El sistema libera el bloqueo incluso si Python se cierra bruscamente; la existencia del archivo por sí sola no demuestra actividad. Esta gestión permanece en `analysis.py`, sin otro módulo ni tablas SQL.
+
+`KeyboardInterrupt` y `SystemExit` cierran el intento como `error`, con fecha de finalización y fase `interrumpido`, conservando el consumo que hubiera llegado. En el menú, `Ctrl+C` durante el análisis vuelve al menú de IA. Tras un cierre brusco que impida escribir SQLite, `recover_interrupted_analyses()` verifica el bloqueo al abrir el paper o iniciar otra solicitud: si ya no está activo, cierra el registro como interrumpido sin reenviar nada. Una ejecución activa se conserva independientemente de su antigüedad. Tampoco `r` duplica una petición idéntica que sigue activa. Si no llegó el uso, el consumo continúa desconocido, no se interpreta como cero.
+
+Los registros creados antes de este seguimiento no permiten comprobar quién los ejecuta. Se conservan hasta usar `u` en el menú y confirmar `CERRAR <paper_id>` después de cerrar la ejecución anterior. La recuperación mantiene el historial, las entradas y las respuestas existentes; no cancela el procesamiento remoto ni determina su facturación.
+
+Los errores distinguen límite total agotado (`timeout_total`), timeout de una operación de red, interrupción local, permisos de red (por ejemplo Windows `10013`), conexión reiniciada (`10054`), conexión rechazada, DNS, certificado y negociación TLS, y respuestas HTTP como `429`, `503` o `504`. Los diagnósticos seguros se conservan en `AnalisisSemanticos.metadatos_json.transporte` y, en fase 2, en `VerificacionesAfirmacion.metadatos_json.transporte`. Incluyen categoría, etapa, duración, límite configurado, recepción de cabeceras, tiempo hasta las cabeceras, tiempo de lectura, bytes recibidos y código de red o HTTP cuando existe, sin mensajes externos ni credenciales. También se registra el transporte de las generaciones completadas. No hace falta una migración adicional. Si no llegó el uso de tokens, el costo del intento continúa como `N/D`; un timeout no demuestra que el servidor no procesó la solicitud. Los errores antiguos mantienen su mensaje original, pues no es posible recuperar la excepción descartada.
+
+El cliente añade una previsión de tokens y costos antes de confirmar. Por defecto aproxima la entrada dividiendo por cuatro los caracteres de la solicitud serializada, incluidas instrucciones y esquema; se identifica como aproximación, nunca como conteo facturado. La acción `c` consulta explícitamente `countTokens` con el contexto y las instrucciones, sin generar afirmaciones ni crear un análisis. Ese resultado se reutiliza como previsión solo si coinciden modelo y huella de la solicitud completa. El conteo previo puede diferir de la entrada finalmente facturada, por ejemplo por el esquema de respuesta. `n` y `r` no realizan esa consulta adicional automáticamente. El escenario con 16.000 tokens de salida incluye razonamiento y no constituye un presupuesto garantizado.
+
+Después de una generación, `usageMetadata` permite separar entrada, parte en caché del proveedor, salida visible, razonamiento y total. El razonamiento se suma a la salida facturable una sola vez; los tokens en caché ya forman parte de la entrada y no se vuelven a sumar al total. Los costos se calculan con `Decimal` y se guardan como cadenas decimales junto con el desglose y una copia de la tarifa aplicada en `AnalisisSemanticos.metadatos_json`, dentro de `contabilidad`. La previsión queda en `prevision` y el uso original en `uso`. No hacen falta tablas ni columnas nuevas para este contador. Consultar un análisis no recalcula su tarifa histórica ni consume API.
+
+Las [tarifas oficiales de Gemini 3.8 Flash](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.8-flash), verificadas el 9 de diciembre de 2026, se usan como referencia Standard de pago, en USD por millón de tokens:
+
+| Fecha de aplicación UTC | Entrada sin caché | Salida, incluido razonamiento | Entrada en caché |
+| --- | ---: | ---: | ---: |
+| Hasta el 31 de diciembre de 2026 | 0,75 | 3,75 | 0,075 |
+| Desde el 1 de enero de 2027 | 1,50 | 7,50 | 0,15 |
+
+La entrada estimada cuesta `(entrada − caché + entrada de herramientas) × tarifa_entrada / 1.000.000 + caché × tarifa_caché / 1.000.000`; la salida cuesta `(salida_visible + razonamiento) × tarifa_salida / 1.000.000`. Esta versión no activa herramientas ni crea cachés explícitas con almacenamiento. Una entrada de 10.000 tokens sin caché y una salida total de 2.000 tokens costarían USD 0,015 con la primera tarifa. Son estimaciones de referencia, sin impuestos ni descuentos: el programa no puede deducir de la clave si la cuenta usa el nivel gratuito. No inventa precios para otros modelos, fechas anteriores a la verificación, niveles distintos de Standard o desgloses inconsistentes; muestra `N/D`. Los cambios de tarifas posteriores a los documentados requieren actualizar este registro de precios.
+
+El historial muestra el consumo por solicitud y los acumulados por paper y colección, incluidos errores y versiones antiguas que siguen registrados. Si falta información, indica subtotales conocidos y cuántos intentos no permiten calcular costo. Se conserva el uso recibido aunque la salida quede incompleta, bloqueada, no sea JSON válido o falle su validación local. Si una conexión falla sin devolver uso, su consumo real queda desconocido; nunca se asume gratuito. Reutilizar la caché local no crea otro intento ni incrementa el contador. Los acumulados corresponden a los análisis que conserva SQLite, no a una factura global de la cuenta.
+
+El estado técnico es `en_proceso`, `completado`, `parcial` o `error`. En fase 1, `completado` significa que las propuestas cumplen el contrato, sus fragmentos son literales y sus candidatos existen; también se admite una lista de afirmaciones vacía. `parcial` indica propuestas rechazadas. Utilidad y pertinencia se guardan por separado y continúan pendientes hasta revisarlas. Ninguno de estos estados verifica científicamente el paper ni asigna Verified / Contradicted / Cannot be assessed.
+
+La entrada y respuesta quedan guardadas con instrucciones, huella y uso de Gemini. En el formato por lotes, la huella incluye alcance, textos seleccionados, índice, secciones y contrato; el consumo pertenece a cada solicitud real. El formato histórico `fase1.0` conserva su huella sobre primera página, índice, secciones, esquema y ajustes de salida. Los contratos se distinguen sin modificar los resultados pagados anteriores. Reutilizar no requiere clave ni consumo adicional y conserva UUID y revisiones manuales; un análisis nuevo conserva el historial y asigna UUID nuevos.
+
 Las tablas localizadas conservan su índice geométrico en `Bloques.datos`: página, región, dimensiones y rectángulos de celdas, con `version_indice=1`. Sus offsets textuales son nulos porque esa representación apunta al objeto de tabla del JSON fuente. Las extracciones históricas pueden contener una matriz en `filas` dentro de ese mismo campo; siguen siendo consultables.
 
 Generar de nuevo la misma estructura conserva sus IDs. Un cambio de fuente, extracción o detector puede producir otra versión, manteniendo las anteriores y una única estructura activa por paper.
+
+### Fase 2: verificación provisional y cobertura
+
+Se abre en `9 → paper → f`. Si hay varios análisis de fase 1, se elige su ID. También se puede abrir `f` dentro de un resultado de fase 1. Los indicadores pertenecen a ese análisis y a su versión exacta de estructura; no mezclan proyectos, versiones ni conjuntos de afirmaciones.
+
+`prepare_verification_context()` recupera las afirmaciones aceptadas y sus asociaciones. Envía una afirmación por solicitud con UUID, ID A1/A2, enunciado, fragmento original y bloques con texto íntegro, identificadores, sección, página y procedencia. Incluye candidatos pendientes o pertinentes y excluye los marcados `no_pertinente`. Para la extracción configurable comprueba todas las fuentes contra sus bloques y sus JSON originales, y envía `fuentes_originales`. Para los resultados históricos comprueba la primera página conservada. No vuelve a abrir el PDF, extraer tablas ni interpretar imágenes. La pertinencia de una asociación pendiente continúa siendo una propuesta.
+
+#### Matrices recopiladas como evidencia
+
+La fase 2 busca las tablas de la misma estructura y paper. Prefiere la última revisión archivada válida en `TablasArchivadas`; para las demás utiliza las matrices vigentes de `ExtraccionesTabla` o las matrices originales guardadas en `Bloques`. Comprueba SHA del PDF, huellas, identificadores y versión/índice de la segunda pasada. Las pendientes, fallidas o incompatibles quedan fuera del inventario de matrices. Se reutiliza el perfil de encabezados y notas con sus avisos y estado de revisión, sin abrir el PDF ni ejecutar otra extracción.
+
+La selección local incorpora hasta tres matrices relacionadas por afirmación, priorizando candidatos explícitos, referencias a números de tabla, términos y cifras específicas. Respeta `no_pertinente` y no considera tablas de otro paper o estructura. Es una propuesta de recuperación: Gemini debe comprobar población, modelo, variables y condiciones. Las matrices seleccionadas viajan completas, por separado, en la misma solicitud que la afirmación y sus bloques; no se unen ni se recortan filas. El contador de tokens y la previsión de costos incluyen ese contexto.
+
+Cada matriz conserva su `bloque_id` y se transmite como texto canónico con líneas `F3C2 = "0.900"`. Las coordenadas físicas empiezan en 1 e incluyen las filas originales de título y encabezados. Cada valor usa JSON: conserva cadenas, números, ceros, booleanos, `null`, cadenas vacías y filas irregulares. La referencia de una cita es la matriz canónica conservada en `VerificacionesAfirmacion.entrada_json`, no los offsets del texto plano de `Bloques`.
+
+El contrato de respuesta de fase 2 se mantiene: el modelo cita líneas completas F/C y el programa reconstruye fila, columna, valor tipado, etiqueta de fila y encabezado. Para un fundamento `Supporting` o `Contradicting` exige al menos una celda de datos no vacía del cuerpo, además de los controles de independencia, pertinencia y suficiencia. El título, encabezados o etiquetas de fila por sí solos no bastan. Los offsets originales del texto plano no se comparan contra los de la matriz canónica; las repeticiones literales y reformulaciones siguen sujetas al control de circularidad.
+
+Las referencias a `TablasArchivadas`/`ExtraccionesTabla`/`Bloques`, revisión y huellas se conservan en los metadatos de validación. Se reutilizan `CitasVerificacion` y el contexto del intento, sin nuevas tablas SQL. La consola muestra las matrices con `b` y las coordenadas en el resultado; los expedientes JSON/HTML incluyen las celdas y su ubicación. Una matriz o revisión nueva cambia el contexto de las afirmaciones afectadas: sus veredictos anteriores permanecen en el historial y `t` permite solicitar la actualización, previa previsión de costos. Los contextos de texto sin matrices relacionadas mantienen su caché. Esta es una comprobación documental de los resultados declarados; la reproducción numérica con datos y código sigue pendiente.
+
+Las citas de matrices pueden seleccionar celdas no contiguas. `locate_quote()` comprueba cada coordenada F/C, exige valores exactamente iguales a los enviados —incluidos tipo JSON, comillas, espacios internos y símbolos— y rechaza coordenadas inexistentes, duplicadas o desordenadas. Solo permite diferencias de espaciado fuera del valor. Conserva los tramos literales individuales y sus offsets en `tabla.tramos`; `tabla.celdas` incluye únicamente las celdas seleccionadas. El intervalo global de `CitasVerificacion` conserva el contexto original desde la primera hasta la última celda, y `intervalo_incluye_celdas_no_citadas` indica explícitamente que puede contener celdas no seleccionadas. Ese contexto añadido no se convierte en evidencia: cada celda de `fundamento_adicional` debe estar entre las seleccionadas, y la circularidad se comprueba sobre sus tramos reales. La consola y el HTML muestran las omisiones entre tramos. Los párrafos mantienen el requisito de un fragmento continuo; esta localización por coordenadas no aplica a texto libre.
+
+La auditoría `localizacion_literal_espacios_y_celdas_v3` registra el método `celdas_tabulares_no_contiguas`, las celdas y los tramos del fundamento. El JSON recibido no se modifica. Un error debido exclusivamente a este formato puede revalidarse con `l` sin otra llamada, otra pasada ni consumo adicional, siempre que el contexto siga vigente. El cambio del localizador no altera el prompt, el contexto ni el caché de las evaluaciones ya válidas.
+
+`test_table_evidence.py` comprueba selección, aislamiento entre papers, prioridad de archivos, matrices pendientes/obsoletas, conservación de valores, fundamentos no circulares, trazabilidad por celda, costos, historial y exportación con respuestas simuladas.
+
+#### Respuesta estructurada
+
+La respuesta de Gemini tiene este contrato:
+
+```json
+{
+  "afirmacion_id": "uuid-global-de-la-afirmacion",
+  "veredicto": "Cannot be assessed",
+  "justificacion": "Los bloques enviados no contienen los resultados necesarios.",
+  "bloques_consultados": [4257],
+  "evidencias": [],
+  "limitaciones": ["La revisión se limita al texto de los bloques seleccionados."],
+  "informacion_faltante": ["Falta el resultado cuantitativo que permitiría evaluar el enunciado."],
+  "evaluacion_logica": {
+    "reformulaciones": [],
+    "pertinencia": "Indeterminada",
+    "condiciones_variables": "No se dispone de datos para contrastar las variables y condiciones.",
+    "suficiencia": "Insuficiente",
+    "inferencia": "El texto disponible enuncia el resultado, pero no aporta su fundamento.",
+    "prueba_circularidad": {
+      "superada": false,
+      "conclusion_sin_afirmacion": "Al eliminar el enunciado no queda evidencia para concluir."
+    }
+  }
+}
+```
+
+El ejemplo es ilustrativo; los IDs de una ejecución deben existir en el contexto enviado. Cada elemento de `evidencias` tiene `bloque_id`, `fragmento_original`, `clasificacion`, `fundamento_adicional`, `inferencia`, `pertinencia` y `suficiencia`. `validate_verification()` exige campos y tipos exactos, UUID coincidente, veredicto permitido, justificación no vacía y listas de limitaciones y faltantes. Los bloques consultados deben ser únicos, pertenecer a la selección y contener texto. Cada cita debe proceder de un bloque declarado como consultado. Se guardan fragmentos literales del original y offsets Unicode con inicio inclusivo y fin exclusivo relativos al texto del bloque. Se rechazan citas duplicadas, también cuando dos versiones con distinta maquetación apuntan al mismo tramo.
+
+`_locate_evidence()` intenta primero una coincidencia literal única. Si Gemini cambió únicamente espacios, tabulaciones o saltos de línea, incluidos los espacios tipográficos Unicode reconocidos por `\s`, busca una coincidencia única agrupando esas secuencias de blancos y conserva un mapa hacia los caracteres originales. Por ejemplo, `genotype score` puede localizar `genotype \nscore`, y `P = 0.49` puede localizar `P = 0.49` con espacios finos `U+2009`. Se archiva el texto exacto, incluidos sus espacios originales, y se conserva el JSON recibido. La auditoría `localizacion_literal_espacios_y_celdas_v3` distingue `literal`, `espacios_y_saltos` y `espacios_unicode`; el visor muestra el método utilizado. No corrige palabras, cifras, signos, símbolos, guiones ni OCR, ni admite caracteres de ancho cero como espacios. Tampoco elimina separaciones: `001` no equivale a `0 01`. Si la coincidencia es ambigua o cambian otros caracteres, la cita falla. Estas reglas también se aplican a reformulaciones y fundamentos del control lógico. Una respuesta guardada que falló solo por espaciado puede revalidarse localmente sin otra generación, manteniendo el consumo, el JSON y el error anterior en su auditoría. Los fragmentos de fase 1 conservan su validación estricta.
+
+`Verified` exige evidencia `Supporting` con fundamento adicional trazable; `Contradicted` exige `Contradicting` incompatible. Ambos requieren pertinencia global `Total`, suficiencia global `Total` y prueba de circularidad superada. `Cannot be assessed` admite cero citas y cero bloques consultados, pero exige explicar una limitación o información faltante y reflejar insuficiencia, inconclusión o conflicto. Cualquier fallo invalida la respuesta completa: queda el intento como error con el JSON original y consumo conocido, sin aceptar un veredicto ni citas parciales. Antes de guardar, el programa comprueba de nuevo la afirmación, estructura, texto y selección de bloques para evitar importar respuestas sobre fuentes que cambiaron durante la solicitud.
+
+#### Motor de verificación lógica
+
+`logical_verification.py` mantiene el protocolo `fase2.logica.1` y el JSON estructurado. El modelo debe evaluar autorreferencia, redundancia literal o por paráfrasis, independencia, correspondencia de condiciones y variables, suficiencia total o parcial e inferencia. Cada cita se clasifica como `Supporting`, `Contradicting`, `Restatement`, `Contextual` o `Insufficient`. Las tres últimas categorías no autorizan veredictos concluyentes.
+
+Para `Supporting` y `Contradicting`, `fundamento_adicional` debe ser una cita literal situada dentro de `fragmento_original`. El código comprueba que el fundamento no repita ni contenga el enunciado original, no sea un fragmento de él y no se solape con las procedencias ni con las reformulaciones declaradas. Las citas `Restatement` también se eliminan de la prueba aunque el modelo no las duplique en la lista de reformulaciones. Los IDs de estas últimas deben pertenecer a bloques consultados y sus fragmentos deben localizarse sin ambigüedad.
+
+Se permite el bloque original: una cita amplia puede contener el enunciado y datos adicionales, siempre que el fundamento probatorio se encuentre en un tramo distinto, separable de la afirmación. No se prohíben bloques por su ID o página. Se impide usar el propio enunciado o una repetición literal de otro bloque como fundamento. Las explicaciones del modelo no pueden convertirse en evidencia: todo fundamento debe existir en el texto guardado.
+
+La prueba obligatoria pregunta si, eliminando la afirmación y sus reformulaciones, la evidencia restante permite alcanzar la misma conclusión. Debe declarar un booleano y explicar la conclusión resultante. El código rechaza una prueba superada sin fundamento adicional pertinente, conclusiones positivas con respaldo meramente parcial o condiciones no correspondientes, y veredictos concluyentes con evidencia favorable y contradictoria ambas totales sin resolver su incompatibilidad.
+
+Las restricciones locales comprueban consistencia y procedencia; la detección de paráfrasis y el juicio semántico de pertinencia, suficiencia e inferencia corresponden a la IA. Un fundamento con palabras distintas no garantiza por sí solo independencia semántica. Los resultados continúan siendo provisionales y revisables.
+
+La clasificación, fundamentos, inferencias, prueba y offsets de los fundamentos quedan en el JSON original y en los metadatos de la verificación. No se añaden tablas ni columnas; se conservan las 22 tablas actuales. `RevisionBloques.usado_evidencia` marca únicamente fundamentos `Supporting` o `Contradicting`; las reformulaciones y el contexto pueden contar como bloques consultados sin convertirse en respaldo probatorio.
+
+El cambio de protocolo invalida la reutilización de las evaluaciones anteriores: sus respuestas, citas, costos y veredictos se conservan sin reescribirlos, como historial. No cuentan en los indicadores ni en los veredictos vigentes de nuevos expedientes. El visor informa que requieren otra evaluación bajo control lógico. La revalidación local no convierte una respuesta del protocolo anterior en una nueva evaluación semántica. Las actualizaciones se envían solo tras la confirmación habitual, sin reintentos automáticos.
+
+`test_logical_verification.py` cubre autorreferencia en el mismo bloque o en otro, repeticiones y reformulaciones, fundamentos separados dentro del bloque original, respaldo parcial, condiciones no coincidentes, evidencia incompatible, conflictos, contratos inválidos e historial anterior sin perder consumo ni citas.
+
+La coincidencia literal prueba la existencia de una cita, no su pertinencia ni el razonamiento del modelo. **Todos los veredictos son provisionales** y se limitan a los bloques enviados. No representan reproducción de datos o código, ni revisión completa de figuras, suplementos o del paper. La revisión complementaria amplía el texto examinado y propone evidencia adicional sin eliminar estas limitaciones.
+
+Las tres tablas nuevas tienen funciones distintas: `VerificacionesAfirmacion` conserva cada intento; `RevisionBloques` registra qué ocurrió con cada bloque enviado; `CitasVerificacion` conserva las citas aceptadas y sus offsets. Las claves foráneas compuestas impiden mezclar estructuras y exigen que toda cita pertenezca a un bloque de su intento. Las afirmaciones se mantienen en `Afirmaciones`, sin duplicar su contenido en otra tabla de afirmaciones. La instantánea de entrada del intento conserva el texto y procedencia usados para interpretar posteriormente sus citas.
+
+Un bloque enviado empieza como `Pendiente`. Pasa a `Revisado` únicamente si Gemini lo declara consultado y la respuesta completa pasa la validación. El uso como evidencia se registra aparte. Si falla el intento, sus bloques quedan como `Error`. Los bloques no enviados y los enviados pero no consultados siguen pendientes. El seguimiento agregado muestra todos los bloques de la estructura, las afirmaciones asociadas, las consultas, las evidencias, los IDs de verificación y las pasadas. No se crean filas ficticias de revisión para el resto del documento.
+
+| Indicador | Numerador | Denominador |
+| --- | --- | --- |
+| Cobertura documental | Bloques únicos revisados con contexto vigente | Todos los bloques de la estructura seleccionada |
+| Progreso | Afirmaciones con una respuesta válida vigente, incluido `Cannot be assessed` | Afirmaciones identificadas en ese análisis de fase 1 |
+| Resolución | Afirmaciones cuyo último veredicto válido es `Verified` o `Contradicted` | Afirmaciones identificadas en ese análisis de fase 1 |
+
+Los cocientes se multiplican por 100. Con denominador cero se muestra 0% y se informa si no hay afirmaciones. Un bloque compartido por varias afirmaciones y revisado en varias pasadas cuenta una sola vez. Para progreso y resolución se utiliza el último resultado válido vigente de cada afirmación. Un reintento fallido conserva la evaluación válida anterior; un resultado válido posterior puede cambiar la resolución. Los intentos con otro contexto permanecen en el historial, fuera de los indicadores actuales. Si cambia un bloque o se excluye un candidato, se invalida el contexto anterior; cambiar `pendiente` a `pertinente` sin alterar la selección no obliga a otra llamada.
+
+En el menú, `A1`, `A2`, etc. abre una afirmación. `n` verifica o reutiliza el contexto coincidente; `r` solicita otra pasada; `c` cuenta entrada en Gemini; `b` muestra íntegramente los bloques seleccionados; un ID abre un intento guardado. El resultado muestra veredicto, justificación, citas con paper/estructura/página/bloque/offsets, limitaciones, faltantes y consumo. Dentro del resultado, `j` abre el JSON original y `b` los bloques de la instantánea enviada. En el menú de cobertura, `b` permite filtrar bloques pendientes, revisados o con error.
+
+`l` revalida localmente una respuesta guardada que terminó en error, desde la afirmación o desde su resultado. `revalidate_verification()` vuelve a comprobar todo el JSON y todas sus citas, exige que las fuentes sigan coincidiendo con la instantánea y confirma el guardado en una transacción. Si pasa, el mismo intento queda completado sin otra llamada, otra pasada ni otro consumo. Conserva entrada y respuesta JSON, identificadores, fechas originales y contabilidad; registra el estado y error anteriores y la fecha de recuperación en `metadatos_json.revalidaciones_locales`. Restablece los bloques no consultados a pendientes y marca como revisados únicamente los declarados en la respuesta. Si falla cualquier comprobación o cambia el intento concurrentemente, se conserva el error anterior sin importación parcial. Una respuesta con cifras o palabras alteradas sigue sin poder recuperarse.
+
+`t` procesa las afirmaciones sin evaluación vigente en secuencia, con una generación individual por afirmación. Primero muestra número de solicitudes, tokens aproximados y costos conjuntos de entrada y de salida al límite. Solicita confirmación y se detiene ante el primer error o interrupción. Las evaluaciones vigentes se conservan y se omiten al volver a usar `t`. Un cambio de contexto después de confirmar impide enviar esa afirmación hasta revisar nuevamente la selección y el costo.
+
+`pasada` empieza en 1 por afirmación y aumenta con cada intento nuevo; indica pasadas de verificación de fase 2, independientes de las pasadas de extracción del PDF. El caché no crea otra pasada ni consumo adicional. Los reintentos son manuales. Se reutilizan transporte, timeout, progreso de espera, bloqueo del sistema operativo, rechazo de JSON inválido y contabilidad de tokens/costos del cliente existente. `recover_interrupted_verifications()` cierra intentos sin bloqueo activo como errores sin reenviarlos; cuando no llegó el consumo, permanece desconocido.
+
+El consumo del paper y el acumulado general suman las tres fases, contando cada solicitud una vez. Eliminar un análisis o todo su historial incluye verificaciones, seguimiento, citas y revisión complementaria; eliminar un proyecto incorpora esas mismas dependencias. Ambos flujos conservan su respaldo completo, huella de selección y reversión transaccional. Una respuesta tardía no puede recrear un intento eliminado. La fase 2 permanece en `analysis.py`; la revisión complementaria se organiza en `complementary.py` y comparte el mismo cliente, sin dependencias nuevas.
+
+## Fase 3: revisión complementaria
+
+Acceso: `9 → paper → k`, `fase 2 → c`, o `análisis → c`. Se puede complementar un análisis de fase 1 o elegir `0` para crear una revisión independiente de la estructura activa. El contenedor independiente se crea localmente y no consume API ni exige texto en la primera página. No cuenta como solicitud en los costos.
+
+`t` o `n` procesa los bloques pendientes de extracción. La selección utiliza los registros completos de fase 1 y las revisiones complementarias válidas del mismo análisis y estructura; no confunde extracción con verificación. Una fase 1 que ya cubrió el documento completo puede dejar cero pendientes. Los bloques parciales o con error siguen pendientes; los que no tienen texto se informan por separado y requieren otra extracción u OCR. La cobertura combinada usa como denominador los bloques con texto y muestra cuántos carecen de él.
+
+Antes de enviar se muestran por separado bloques pendientes, solicitudes previstas y costos de entrada y salida. Se agrupan hasta 50 bloques y aproximadamente 12.000 caracteres de contexto por lote. Un bloque mayor se conserva entero en una solicitud, dentro del límite del cliente; no se trunca. Cada solicitud contiene `bloques: [{bloque_id, texto}, ...]`, con instrucciones y esquema una sola vez por lote. No incluye el índice, el catálogo de afirmaciones ni las matrices.
+
+El límite de salida se ajusta al tamaño del texto y al número de bloques, reservando espacio para razonamiento y para los IDs sin hallazgos: entre 4.096 y 16.000 tokens por lote. La pantalla muestra el rango, la suma de los límites y su costo máximo. Es un límite técnico, no una predicción de consumo. Las fases anteriores conservan sus configuraciones. No se hacen consultas de embeddings ni generaciones auxiliares de consolidación.
+
+La respuesta tiene este contrato:
+
+```json
+{
+  "bloques": [{
+    "bloque_id": 4257,
+    "hallazgos": [
+    {
+      "id": "H1",
+      "tipo": "resultado_cuantitativo",
+      "contenido": "Descripción del resultado conservando cifras y condiciones.",
+      "fragmento_original": "Cita literal y localizable una sola vez dentro del bloque."
+    }
+    ]
+  }]
+}
+```
+
+Los tipos admitidos son `afirmacion`, `resultado_cuantitativo`, `resultado_cualitativo`, `evidencia`, `limitacion`, `condicion` y `referencia_documental`. Cada ID enviado debe aparecer una sola vez, incluso si tiene `hallazgos: []`. Los IDs `H1`, etc. son locales a cada bloque. Una referencia documental registra lo mencionado en el texto; no demuestra que el archivo o destino exista. Se rechazan IDs ajenos, bloques omitidos o repetidos y claves adicionales del lote. Cada fragmento se valida contra su propio bloque; una cita de otro bloque no se admite.
+
+Una respuesta parcial por citas o hallazgos inválidos conserva los bloques válidos y deja los demás con error. El lote guarda su JSON original y consumo como `parcial`; al continuar solo se envían los bloques pendientes. Si la lista de IDs del lote es inválida, la generación está truncada o cambia una fuente durante la solicitud, no se importa el lote. Las respuestas y su consumo conocido se conservan también en esos errores.
+
+La revisión utiliza cuatro tablas:
+
+| Tabla | Responsabilidad |
+| --- | --- |
+| `SolicitudesRevisionComplementaria` | Una solicitud real: instantáneas del lote, JSON original completo, salida configurada, estado, error y consumo contabilizado una sola vez. |
+| `RevisionesComplementarias` | Seguimiento por bloque: fuente, modelo, pasada, estado, JSON de su entrada de respuesta y enlace a la solicitud del lote. Las versiones individuales conservan su respuesta y consumo originales. |
+| `HallazgosComplementarios` | Hallazgos tipados con fragmento literal y offsets; las afirmaciones se vinculan al registro canónico `Afirmaciones`. |
+| `RelacionesComplementarias` | Propuestas locales de relación entre afirmación y bloque, con método, puntuación, términos y huellas de las fuentes. |
+
+Las coincidencias exactas de afirmaciones, normalizando mayúsculas y espacios, conservan un único registro canónico y todas sus procedencias. Las paráfrasis y diferencias de cifras se mantienen separadas. Las afirmaciones nuevas reciben IDs globales y números `A…` dentro del análisis; sus fuentes complementarias se comprueban al preparar la fase 2, sin exigir que existan en la selección inicial.
+
+Las relaciones se proponen con búsqueda léxica local y puntuación TF-IDF, usando tanto la afirmación como su fragmento original. Esto permite buscar términos del idioma del paper aunque la afirmación esté en español. Para afirmaciones existentes se examina la posible relación con el bloque recién extraído; para nuevas se buscan candidatos en el texto disponible del documento. La coincidencia literal de una afirmación también conserva el bloque como candidato. Se admiten listas vacías. La similitud no fusiona afirmaciones ni determina apoyo o contradicción. No se implementan embeddings semánticos en esta versión.
+
+La fase 2 incorpora hasta cinco bloques adicionales relacionados, sin repetir los ya seleccionados, y respeta los descartados manualmente como no pertinentes. Solo utiliza relaciones con fuentes y huellas vigentes. La aparición de información adicional cambia el contexto de las afirmaciones afectadas: sus veredictos anteriores permanecen en el historial. Las afirmaciones sin información adicional conservan su contexto y pueden reutilizar su evaluación. Un contexto excesivamente grande se informa antes de enviarlo; no se trunca.
+
+`v` abre la fase 2 para verificar las afirmaciones nuevas o reevaluar las que cambiaron. Las llamadas se confirman con su propia previsión de costos; no se generan automáticamente al terminar la extracción. Los veredictos `Contradicted` y las transiciones se consultan en el historial de fase 2. Los indicadores de progreso y resolución incluyen las afirmaciones nuevas y se calculan con los últimos veredictos válidos para el contexto vigente.
+
+El cuadro `SIGUIENTE PASO · FASE 2` aparece al abrir la revisión complementaria y al finalizar una extracción. Distingue afirmaciones nuevas sin evaluar, evaluaciones anteriores por actualizar tras cambios de evidencia, otras afirmaciones que aún no tienen evaluación y fuentes que requieren revisión local. Indica `v → t` para procesar únicamente las pendientes y cuántas evaluaciones vigentes se reutilizan sin llamadas nuevas. Cuando todas siguen vigentes, informa que no hace falta repetir la fase 2. El aviso se calcula del historial y de los contextos actuales, sin solicitar análisis a Gemini ni modificar sus registros.
+
+La revisión guarda los resultados del lote en una transacción y se detiene tras un lote con error o parcial. `n` continúa los pendientes sin reenviar los completados. Las revisiones individuales anteriores siguen siendo reutilizables aunque cambie la agrupación. Al abrir un ID de bloque se pueden leer texto, hallazgos e historial; `r` permite una pasada individual explícita, con confirmación y nueva previsión. `j` consulta el JSON original completo del lote que incluyó ese intento, también si falló, y `l` muestra relaciones propuestas, incluidas las históricas. Los reintentos fallidos no eliminan una extracción completa anterior.
+
+Cada solicitud conserva el bloqueo del sistema operativo; los bloques asociados comparten su seguimiento de actividad. Las interrupciones y los plazos agotados cierran el lote y sus bloques como error; al reiniciar se recuperan los intentos sin bloqueo activo sin reenviarlos. La respuesta tardía no puede guardar datos ni recrear un análisis eliminado. Los borrados de análisis y proyectos incluyen las cuatro tablas, con respaldo previo y claves foráneas activas.
+
+`test_complementary_review.py` verifica contratos, procedencias, deduplicación conservadora, consultas locales, indicadores, reanudación, recuperación, costos, interrupciones, aislamiento y eliminación respaldada. `test_complementary_batches.py` añade agrupación de 908 bloques en 19 llamadas simuladas, límites por tamaño, salida ajustada, contabilidad compartida, validación por bloque, resultados parciales, bloqueo del lote, recuperación y migración sin perder caché. Esta fase extrae información y posibles evidencias del texto; la fase 2 emite los veredictos provisionales. No añade OCR de figuras, lectura de suplementos, ejecución de código ni validación científica independiente.
+
+## Fase 5: expedientes de revisión en outputs
+
+`services/review_report.py` construye los expedientes y los publica en JSON y HTML mediante la biblioteca estándar. `ui/review_report_viewer.py` ofrece la selección de un paper o de todos y la apertura opcional del índice HTML. Se accede desde `10` en el menú principal, o con `o` dentro de los menús del paper, fase 2 y fase 3. No se necesitan tablas SQLite adicionales: los expedientes son resultados derivados de los registros existentes.
+
+La lectura utiliza una conexión de solo lectura y una transacción para obtener una instantánea coherente. No recupera ni modifica intentos, no envía prompts, no consulta contadores remotos y no requiere una clave Gemini. La función compartida de cobertura admite esta conexión para mantener las mismas reglas de vigencia sin migrar o escribir la base durante la exportación.
+
+Cada expediente corresponde a un paper, una estructura y un análisis, incluyendo sus ampliaciones complementarias. Desde fase 2 o fase 3 se conserva el análisis abierto. Al exportar desde el menú principal o del paper se elige automáticamente un análisis de la estructura activa, priorizando ejecuciones terminadas con afirmaciones y después el ID más reciente. El expediente identifica el criterio y las otras ejecuciones disponibles. Las ejecuciones independientes no se fusionan de forma implícita, pues podrían contener afirmaciones repetidas y contextos diferentes.
+
+Un paper con estructura pero sin análisis se puede exportar como pendiente, con cero afirmaciones y los bloques sin procesar. Si no hay estructura, el menú informa que primero debe generarse. Los informes incompletos reflejan sus pendientes sin convertirlos en conclusiones negativas.
+
+La carpeta generada tiene esta organización:
+
+```text
+outputs/
+└── revision_<fecha_UTC>_<identificador>/
+    ├── index.html
+    ├── resumen_coleccion.json
+    ├── manifest.json
+    ├── paper_<Papers.id>/
+    │   ├── expediente.json
+    │   └── expediente.html
+    └── ...
+```
+
+El HTML funciona sin conexión y contiene un índice, métricas con numeradores y denominadores, distribución de veredictos, afirmaciones, fragmentos originales, citas, limitaciones, historial y pendientes. El JSON conserva los mismos datos estructurados, sus IDs, los modelos de verificación y las ubicaciones completas: paper, archivo, estructura, página, sección, bloque, coordenadas y offsets. Las fuentes de primera página que no tienen un bloque concreto conservan su referencia al texto de esa página; no se les atribuye un bloque inventado.
+
+`veredicto_final` significa el último veredicto **vigente y provisional** del contexto exportado. Un intento posterior fallido no reemplaza una evaluación vigente. Si cambió el contexto, el resultado anterior permanece en el historial y la afirmación queda pendiente de actualización. Las citas se cotejan con la instantánea del bloque y la respuesta original; una inconsistencia documentada impide contar esa evaluación como vigente en las métricas del expediente.
+
+La cobertura documental de verificación cuenta bloques únicos revisados entre todos los bloques. El porcentaje de verificación cuenta afirmaciones con veredicto vigente, incluyendo `Cannot be assessed`; la resolución cuenta `Verified` y `Contradicted`. La cobertura de extracción usa bloques con texto y se presenta por separado. Se distinguen contradicciones detectadas, evidencia insuficiente, afirmaciones pendientes y estados pendientes o de error por bloque, separando extracción y verificación.
+
+El protocolo lógico de fase 2 guarda la clasificación de cada evidencia. El expediente agrupa `Supporting` en `favorables`, `Contradicting` en `contradictorias`, y distingue `reformulaciones`, `contextuales` e `insuficientes`. Presenta el fundamento adicional, la inferencia y la prueba de circularidad. Las citas del protocolo anterior permanecen en `sin_polaridad_registrada` dentro del historial, con su auditoría local de repeticiones y un aviso de actualización pendiente. No se deduce la polaridad de una cita a partir del veredicto global.
+
+El índice de colección resume los expedientes generados y enlaza sus HTML. `manifest.json` conserva hashes SHA-256 de los archivos y la ruta de la base de origen; cada expediente incluye una huella de su contenido. Las escrituras usan UTF-8 y saltos de línea estables también en Windows. Se publican en una carpeta nueva después de escribir todos los archivos; ante un fallo se retiran únicamente los temporales de esa exportación. Las exportaciones anteriores se conservan y `outputs/` queda fuera de Git.
+
+`test_review_reports.py` comprueba lectura sin API ni modificaciones de SQLite, métricas y denominadores, citas y offsets, historial, contextos desactualizados, inconsistencias de citas, aislamiento entre papers, selección de análisis, informes sin evaluaciones, hashes, preservación de versiones, fallos de escritura, escape de HTML y navegación desde el menú. Figuras, datos suplementarios y reproducción mediante código permanecen como módulos pendientes, no como revisiones realizadas.
 
 ### Separadores y regiones de página
 
@@ -381,9 +751,61 @@ python -m venv .venv
 | `6` | Explorar la estructura interna de un paper, sus versiones y su perfil. |
 | `7` | Segunda pasada: extraer las tablas indexadas, consultar sus matrices y archivarlas individualmente. |
 | `8` | Administrar proyectos registrados: releer todos sus archivos o eliminar el proyecto con respaldo. |
+| `9` | Identificar afirmaciones de un paper con Gemini y consultar sus citas o análisis anteriores. |
+| `10` | Fase 5: generar expedientes JSON/HTML por paper e índice de colección en outputs, sin IA. |
 | `0` | Salir. |
 
 La opción `6` puede generar la estructura desde la extracción guardada y aplica la migración aditiva cuando una base existente todavía carece de las tablas documentales.
+
+### Configurar y utilizar Gemini
+
+Crear una clave en [Google AI Studio](https://aistudio.google.com/apikey). Junto a `initialize.py`, copiar `.env.example` como `.env`, abrirlo en el editor y pegar la clave después del signo `=`:
+
+```dotenv
+GEMINI_API_KEY=tu_clave_personal
+GEMINI_MODEL=gemini-3.8-flash
+GEMINI_TIMEOUT_SECONDS=300
+```
+
+Guardar el archivo e iniciar el programa normalmente. No es necesario configurar PowerShell:
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 initialize.py
+```
+
+El límite por generación usa 300 segundos cuando `GEMINI_TIMEOUT_SECONDS` no aparece en un `.env` anterior. Se puede añadir, por ejemplo, `GEMINI_TIMEOUT_SECONDS=600` para ampliarlo. Un diagnóstico de conexión reiniciada o permisos de red requiere revisar el acceso HTTPS a `generativelanguage.googleapis.com` desde el entorno que ejecuta Python; ampliar el límite no resuelve esos bloqueos.
+
+El `.env` privado de esta copia del proyecto se ha creado con la clave vacía para completarla. Quienes descarguen el repositorio utilizan `.env.example` como plantilla. Si se habían definido `GEMINI_API_KEY` o `GEMINI_MODEL` en la terminal, sus valores prevalecen sobre el archivo; abrir una terminal nueva permite utilizar `.env` cuando aquellas variables eran temporales.
+
+Entrar en `9`, elegir un paper y usar `a` para combinar alcances antes de ejecutar. La primera página es predeterminada; `i` abre el índice para seleccionar IDs manuales. `n` extrae, continúa o reutiliza; `r` inicia otro análisis. La estructura debe existir previamente (opción `6`) y no requiere matrices completas. Los IDs `1`, `ID1` e `ID 1` abren resultados históricos o actuales. Las fichas muestran afirmaciones, todos sus fragmentos y ubicaciones reales, candidatos y revisiones.
+
+Dentro de un resultado, `j` abre el JSON consolidado del formato nuevo o el original histórico. `x` abre cobertura e intentos individuales y permite consultar cada JSON original. `v` registra utilidad (`pendiente`, `util`, `no_util`); `b` registra pertinencia (`pendiente`, `pertinente`, `no_pertinente`). Se eligen el ID de afirmación A1 y el ID de bloque. La revisión no cambia el JSON original, no añade candidatos ajenos y no verifica científicamente el paper. `f` abre la fase 2.
+
+En ese mismo menú, `e` permite elegir un ID y eliminar un análisis; `h` elimina todo el historial del paper seleccionado, de todas sus versiones de estructura y modelos, incluidos errores y análisis parciales. Ambas opciones muestran los IDs y las cantidades de análisis, afirmaciones y candidatos antes de confirmar. Para un análisis se escribe `ELIMINAR <ID>` y para el historial `HISTORIAL <paper_id>`; Enter cancela sin crear respaldos ni borrar registros. El paper, su extracción, sus estructuras y tablas se conservan. No se modifica el dataset ni se envían solicitudes a Gemini.
+
+Si un análisis anterior quedó en `en_proceso` después de cerrar el programa, la opción `u` revisa los intentos interrumpidos. Las ejecuciones nuevas con seguimiento se recuperan automáticamente cuando ya no tienen bloqueo activo. Para las antiguas, `u` solicita confirmar que se cerró el proceso anterior antes de marcarlas como error. El resultado muestra los IDs recuperados y los que siguen pendientes, manteniendo los registros para consulta.
+
+`analysis_deletion_summary()` obtiene un resumen consistente y una huella de los registros. `delete_analyses()` respalda SQLite y un manifiesto en `backups/deleted_analyses_paper_<ID>_<fechaUTC>/`. Verifica de nuevo la selección y `PRAGMA data_version` bajo `BEGIN IMMEDIATE`, elimina primero citas de verificación, seguimiento y verificaciones de fase 2, luego procedencias, seguimientos y solicitudes de extracción, candidatos, afirmaciones y finalmente los análisis, y comprueba las claves foráneas. El fallo de respaldo, cambio concurrente o error revierte la eliminación. La eliminación de proyectos utiliza las mismas dependencias consolidadas.
+
+El historial eliminado deja de estar disponible como caché y deja de contarse en los acumulados locales; esto no modifica la facturación del proveedor. Los registros retirados permanecen en el respaldo privado. Si se elimina un análisis marcado en proceso, la confirmación advierte que eso no cancela la solicitud remota; una respuesta posterior no puede recrear el registro borrado ni vincularse con un ID reutilizado, porque el guardado verifica también el identificador único de solicitud. Esta gestión se mantiene en el módulo de análisis existente, sin tablas ni módulos adicionales.
+
+Usar `c` si se desea consultar el conteo previo de entrada en Gemini: envía el contexto para tokenizarlo, sin generar afirmaciones. Antes del envío de un análisis se presenta una previsión de costo; después, el historial muestra tokens de entrada, salida visible y razonamiento, costos estimados de entrada y salida, y tarifa con su fecha. Al seleccionar paper se ve el acumulado de la colección; dentro de cada paper, su acumulado particular. `N/D` significa información no disponible, no costo cero.
+
+La pantalla de cada paper presenta cuadros para alcance configurable, bloques seleccionados e índice, cobertura de extracción, previsión de costo, consumo acumulado, historial y acciones. Los costos se separan con líneas horizontales y se estiman al abrir el paper, sin enviar solicitudes. Se distinguen del consumo histórico. Los bordes y textos se ajustan al ancho de consola. La salida real no se conoce antes de generar; se muestra el escenario con el límite configurado.
+
+No es necesario reinicializar una base existente: la apertura normal aplica la migración aditiva y conserva sus registros. `.env` y variantes quedan excluidos de Git; la excepción es `.env.example`, que se comparte sin clave para facilitar la configuración a otros usuarios. Las instrucciones y los modelos pueden consultarse en la [documentación de salidas estructuradas de Gemini](https://ai.google.dev/gemini-api/docs/structured-output) y en la [referencia de generateContent](https://ai.google.dev/api/generate-content).
+
+### Consultar todas las tablas de un proyecto
+
+La opción `5` conserva el lector de archivos. Después de elegir un proyecto, `t` abre el catálogo de sus 22 tablas SQLite, con las cantidades de registros de todas las versiones, incluidas las tablas vacías. La misma consulta está disponible en `8 → proyecto → 3`, con acceso a solicitudes de lotes, revisiones complementarias, hallazgos y relaciones, además de los datos de las fases anteriores.
+
+Se puede elegir una tabla por número o nombre. Sus registros se muestran de cinco en cinco, con IDs y metadatos resumidos; `n` y `p` cambian de página. Un número abre un registro de la página; `id 3822` o `ID3822` busca una clave primaria directamente. En claves compuestas, por ejemplo `BloquesCandidatosAfirmacion`, los valores se separan por coma en el orden indicado: `id UUID,bloque_id`. La consulta vuelve a filtrar por proyecto al abrir el registro, también en búsquedas directas.
+
+La ficha del registro enumera todos sus campos y muestra una vista previa. Seleccionar el número de campo abre el valor completo, formateando JSON cuando es posible; los campos completos no se truncan. `r número` muestra el texto almacenado sin reformatearlo y `j` muestra la fila completa en JSON. Los datos grandes como `contenido`, `fuente_json`, `entrada_json`, `respuesta_json` y matrices se recuperan solo al abrir su registro, no en los listados. `c` en una tabla muestra columnas, tipos, clave primaria y relaciones simples o compuestas.
+
+`storage/project_repository.py` define consultas explícitas y parametrizadas para cada relación de pertenencia. `project_related_tables()` calcula cantidades; `list_project_records()` pagina los resúmenes; `get_project_record()` abre la fila completa y `project_table_info()` describe su esquema. Se usa una lista cerrada de tablas y se mantienen separados `FILE_TABLES` y el registro de archivos, porque las tablas de análisis no representan archivos del dataset. Las conexiones del explorador usan `mode=ro`: no migran, modifican datos, importan archivos ni hacen llamadas a IA. Las bases históricas muestran las tablas disponibles en su esquema.
+
+`test_project_browser.py` comprueba las 22 tablas, versiones históricas, aislamiento entre proyectos, claves simples y compuestas, rechazo de tablas ajenas y paginación inválida, lectura de JSON completo, conservación de ceros y acceso desde ambos menús. Las pruebas comparan la base antes y después para comprobar que la consulta no la modifica.
 
 ### Releer o eliminar un proyecto
 
@@ -461,6 +883,22 @@ Cada entrada representa una región de una página. Las tablas se trabajan por s
 ```powershell
 .\.venv\Scripts\python.exe -B -X utf8 -m unittest discover -s tests -v
 ```
+
+`test_ia_integration.py` utiliza respuestas simuladas y bases temporales, sin enviar papers ni consumir API. Comprueba reutilización sin clave, errores sin reintentos, integridad de las relaciones, eliminación respaldada, reversión ante fallos, recuperación de interrupciones, bloqueo de solicitudes duplicadas y seguimiento de la espera. También valida el contrato HTTPS de Gemini y la navegación del menú. El contador se prueba con razonamiento, caché del proveedor, entrada de herramientas, cambio de tarifa por fecha, conservación de tarifas históricas, errores con uso, costos desconocidos, subtotales parciales y consultas `countTokens` sin generación. Estas pruebas verifican el funcionamiento de la integración; la calidad semántica y el funcionamiento con una cuenta real requieren una prueba posterior con credenciales.
+
+`test_ia_phase1.py` verifica el envío exclusivo de página 1 e índice completo, la correspondencia literal sin reparar símbolos ni espacios, los UUID globales, las listas vacías, el rechazo de IDs inexistentes o de otra estructura, la conservación del JSON original y las revisiones manuales de utilidad y pertinencia. La calidad de las afirmaciones y la pertinencia semántica siguen requiriendo revisión.
+
+`test_extraction_scope.py` verifica las siete opciones, combinaciones sin duplicar bloques, subsecciones, IDs manuales inválidos, secciones ausentes, bloques vacíos y selección en orden documental. Comprueba que todo el alcance se envía junto cuando cabe, que los lotes solo aparecen al superar el límite, y que cada solicitud lleva un único índice completo, la consolidación textual con todos sus orígenes y candidatos, la conservación de variantes, la independencia de coberturas, fuentes fuera de página 1 y su paso a fase 2, caché, reanudación, costos sin doble conteo, cierres bruscos, bloqueos, cambios de fuente o de confirmación, JSON parciales e inválidos, reversión transaccional, eliminación respaldada y ausencia de recreación tras borrar un análisis. El menú se prueba con configuración manual, respuestas originales por intento y revisión de utilidad/pertinencia. Son respuestas simuladas, sin consumir Gemini ni certificar equivalencia semántica o veredictos científicos.
+
+`test_ia_phase2.py` comprueba recuperación de bloques asociados sin abrir PDF, selección manual, contrato de respuesta, fragmentos literales y ambiguos, rechazo de IDs/tipos ajenos, conservación de JSON y consumo ante errores, estados de revisión, cobertura única, progreso y resolución, listas y denominadores vacíos, caché, historial por pasadas, cambios de fuente, interrupciones y cierre brusco, bloqueos activos, ausencia de reintentos, eliminación respaldada de análisis/proyectos, reversión ante fallo de guardado, menú y contadores de tokens. Incluye la confirmación del procesamiento secuencial, omisión de evaluaciones vigentes, detención ante el primer error y rechazo de cambios posteriores a la confirmación. Reproduce diferencias de maquetación y comprueba el mapa de offsets Unicode, rechazo de cifras/símbolos/guiones distintos, ambigüedad y citas duplicadas, auditoría del fragmento recibido y recuperación local sin red ni nuevo consumo; también conserva el error ante fuentes cambiadas, fallo transaccional o selección de otra afirmación. Todos los resultados de IA son simulados; las pruebas no certifican sus veredictos científicos.
+
+`test_claims_migration.py` reproduce una base con ambos esquemas y fuentes antiguas no vacías. Comprueba la consolidación de afirmaciones y el esquema actual de 22 tablas, conservación exacta de registros, citas, valores JSON, IDs de fase 1, revisiones, relaciones, respuestas y consumo; respaldo íntegro; reapertura sin nueva migración; reutilización de caché sin API; reversión ante fallos; lectura histórica; eliminación respaldada de análisis y proyectos; y compatibilidad con las primeras versiones sin título, evidencia ni tipo de fuente. Sustituye las pruebas del envío completo antiguo, retirado de la generación actual.
+
+Las pruebas de transporte cubren la espera configurable, timeout directo y dentro de `URLError`, reinicio y permisos de red, DNS, certificados y timeout HTTP `504`. También simulan una interrupción real del hilo principal con la petición auxiliar bloqueada, el agotamiento del límite total durante una respuesta parcial, el cierre del socket, la cancelación antes de completar la conexión y una respuesta válida tardía de fase 2. Comprueban que cada fallo realiza un solo intento, libera el bloqueo de ejecución, conserva un diagnóstico sin datos sensibles, mantiene el costo desconocido cuando no llegó el uso y nunca guarda un resultado tardío. Las solicitudes completadas mantienen su cuerpo y sus tokens originales.
+
+Las pruebas de eliminación de análisis verifican el respaldo de citas mixtas, el borrado individual y del historial entre versiones y estados, el aislamiento de otros papers y la conservación de documentos y matrices. Cubren la cancelación del menú sin red, la selección ajena o desactualizada, el fallo del respaldo, los cambios concurrentes, la reversión de un borrado incompleto y la llegada de una respuesta después de eliminar su registro en proceso. Todas estas eliminaciones se ejecutan sobre bases temporales.
+
+Las pruebas de ejecución comprueban interrupciones por teclado y salida del proceso, los mensajes de espera sin duplicar peticiones, el retorno al menú y la conservación del uso recibido antes de interrumpir una validación. Un subproceso de prueba termina con `os._exit()` para verificar la recuperación de un cierre brusco real, sin API. Otra prueba mantiene un bloqueo activo con una fecha antigua y comprueba que no se cierre ni se duplique con `force=True`. Los intentos anteriores sin seguimiento exigen confirmación; cancelar esa recuperación conserva su estado.
 
 `test_pipeline.py` cubre formatos, persistencia y visores. `test_structure.py` cubre migración aditiva, jerarquías, referencias al texto fuente, claves foráneas, versiones y consulta de bloques. `test_table_structure.py` comprueba las asociaciones de contexto, encabezados, unidades y notas, incluidos casos ambiguos y referencias exactas al texto. `test_tables.py` cubre consulta de tablas guardadas sin nueva detección, archivado independiente, rechazo de matrices o fichas alteradas, navegación, exportación completa y parcial, ceros iniciales, integridad de archivos, compatibilidad con archivados anteriores, claves foráneas y reversión ante errores.
 

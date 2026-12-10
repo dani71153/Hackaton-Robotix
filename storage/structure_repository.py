@@ -100,6 +100,7 @@ def ensure_structure_schema(connection):
         "CREATE INDEX IF NOT EXISTS ix_secciones_padre ON Secciones(estructura_id, padre_id, orden)",
         "CREATE INDEX IF NOT EXISTS ix_bloques_seccion ON Bloques(estructura_id, seccion_id, orden)",
         "CREATE INDEX IF NOT EXISTS ix_bloques_pagina ON Bloques(estructura_id, pagina, orden)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_bloques_estructura_id ON Bloques(estructura_id, bloque_id)",
     )
     with _atomic(connection, "structure_schema"):
         for statement in statements:

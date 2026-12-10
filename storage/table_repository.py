@@ -42,6 +42,7 @@ def ensure_table_schema(connection):
         """)
         connection.execute("CREATE INDEX IF NOT EXISTS ix_tablas_archivadas_bloque ON TablasArchivadas(bloque_id, revision)")
         connection.execute("CREATE INDEX IF NOT EXISTS ix_tablas_archivadas_huella ON TablasArchivadas(bloque_id, metodo, huella_datos)")
+        connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_extracciones_id_bloque ON ExtraccionesTabla(extraccion_id, bloque_id)")
 
 
 def list_table_blocks(connection, paper_id, structure_id=None):

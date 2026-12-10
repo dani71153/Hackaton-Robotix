@@ -2,10 +2,31 @@ __pycache__/
 *.py[cod]
 .venv/
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.env
+.env.*
+!/.env.example
+/launcher.json
+/config.json
+/dataset/
+/dist/
 
-# Datos y resultados generados localmente por la aplicación.
-/database.db
-/database.db-*
+# Local databases, SQLite sidecars and generated artifacts.
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
 /backups/
 /reports/
 /exports/
+/runtime/
+/outputs/

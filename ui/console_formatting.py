@@ -61,7 +61,7 @@ def print_wrapped(text=""):
     print(format_lines(text))
 
 
-def panel(title, body="", width=None):
+def panel(title, body="", width=None, *, row_separators=False):
     """Caja de lectura ajustada al ancho de la terminal."""
     width = width or terminal_width()
     if width < 12:
@@ -71,7 +71,9 @@ def panel(title, body="", width=None):
     lines.extend("│ " + line.ljust(inner) + " │" for line in wrap_text(title, inner).splitlines())
     if body:
         lines.append("├" + "─" * (width - 2) + "┤")
-        for source_line in str(body).splitlines():
+        for row_index, source_line in enumerate(str(body).splitlines()):
+            if row_separators and row_index:
+                lines.append("├" + "─" * (width - 2) + "┤")
             wrapped = wrap_text(source_line, inner).splitlines() or [""]
             lines.extend("│ " + line.ljust(inner) + " │" for line in wrapped)
     lines.append("└" + "─" * (width - 2) + "┘")

@@ -1,4 +1,4 @@
-"""Selección de proyectos registrados, relectura y eliminación confirmada."""
+"""Consulta, relectura y eliminación confirmada de proyectos registrados."""
 
 from services.project_service import delete_project, get_project_summary, reread_project
 from storage.repository import list_projects, open_database
@@ -39,9 +39,13 @@ def show_project_manager(database_path):
         summary = get_project_summary(database_path, project['project_id'])
         clear_screen()
         print(_summary_text(summary))
-        print_wrapped('\n1. Releer todos los archivos del proyecto\n2. Eliminar el proyecto de la base de datos\n0. Volver a proyectos')
+        print_wrapped('\n1. Releer todos los archivos del proyecto\n2. Eliminar el proyecto de la base de datos\n3. Consultar tablas y registros relacionados\n0. Volver a proyectos')
         action = input('Acción del proyecto: ').strip()
         if action == '0':
+            continue
+        if action == '3':
+            from .database_viewer import show_project_tables
+            show_project_tables(database_path,project['project_id'])
             continue
         if action == '1':
             clear_screen()

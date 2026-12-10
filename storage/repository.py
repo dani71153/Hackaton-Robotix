@@ -6,6 +6,7 @@ import sqlite3
 
 from .structure_repository import ensure_structure_schema
 from .table_repository import ensure_table_schema
+from ia_integration.analysis import ensure_ai_schema
 
 
 FILE_TABLES = ("Papers", "Data", "Supplements")
@@ -30,6 +31,7 @@ def open_database(database_path, readonly=False):
         if not readonly:
             ensure_structure_schema(connection)
             ensure_table_schema(connection)
+            ensure_ai_schema(connection)
     except Exception:
         connection.close()
         raise

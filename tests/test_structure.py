@@ -106,7 +106,7 @@ class StructureTests(unittest.TestCase):
             ensure_structure_schema(connection)
             after = {table: [tuple(row) for row in connection.execute(f'SELECT * FROM {table}')] for table in before}
             self.assertEqual(before, after)
-            self.assertEqual(connection.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'").fetchone()[0], 9)
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'").fetchone()[0], 22)
             self.assertEqual(connection.execute('PRAGMA foreign_key_check').fetchall(), [])
         finally:
             connection.close()
