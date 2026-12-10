@@ -37,7 +37,30 @@ dataset/
 ```
 
 1. Choose **`8` · Configuración inicial paso a paso**. Press **Enter** if the dataset folder shown is correct, press **`e`** to browse, or type the folder path.
-2. Choose one paper by its number. At **Alcance**, enter one number or several separated by spaces. For example, **`3`** selects Results, while **`1 2 3 4 5`** selects the first page, abstract, results, discussion, and conclusions together. Press **Enter** to keep the current selection, which starts as the first page. At the complementary review prompt, press **Enter** to keep it off for this first run.
+2. Choose one paper by its number. At **Alcance**, type the numbers of all the parts you want, separated by spaces. The numbers you enter replace the current selection.
+
+   ```text
+   ┌─────────────────────────────────────────────────────────────┐
+   │ PASO 3 DE 4 · ¿QUÉ PARTES DEL PAPER QUIERES LEER?           │
+   ├─────────────────────────────────────────────────────────────┤
+   │ Selección actual · Primera página                           │
+   │                                                             │
+   │ 1  Primera página                                           │
+   │ 2  Abstract                                                 │
+   │ 3  Resultados                                               │
+   │ 4  Discusión                                                │
+   │ 5  Conclusiones                                             │
+   │ 6  Documento completo                                       │
+   │ 7  Selección manual de bloques                              │
+   ├─────────────────────────────────────────────────────────────┤
+   │ 3       → Solo Resultados                                   │
+   │ 2 3 4   → Abstract + Resultados + Discusión                 │
+   │ Enter   → Conservar la selección actual                     │
+   └─────────────────────────────────────────────────────────────┘
+   Alcance: 2 3 4
+   ```
+
+   To keep **Primera página** and add **Resultados**, enter **`1 3`**. At the complementary review prompt, press **Enter** to keep it off for this first run.
 3. Under **IA Y RESULTADOS**, press **`p`** to choose a provider. Press **Enter** to accept the displayed model, choose an alternative by number, or press **`m`** to enter another model ID. Custom OpenAI-compatible servers ask for the model ID and API URL.
 4. If the provider requires a key, press **`k`** and paste the API key from your provider account. The input is hidden. You can save it in the system credential store if available. Press **Enter** on the **IA Y RESULTADOS** screen to save the setup.
 
