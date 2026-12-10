@@ -37,7 +37,7 @@ dataset/
 ```
 
 1. Choose **`8` · Configuración inicial paso a paso**. Press **Enter** if the dataset folder shown is correct, press **`e`** to browse, or type the folder path.
-2. Choose one paper by its number. Press **Enter** to start with the first page as the extraction scope. When asked about the complementary review, press **Enter** to keep it off for this first run.
+2. Choose one paper by its number. At **Alcance**, enter one number or several separated by spaces. For example, **`3`** selects Results, while **`1 2 3 4 5`** selects the first page, abstract, results, discussion, and conclusions together. Press **Enter** to keep the current selection, which starts as the first page. At the complementary review prompt, press **Enter** to keep it off for this first run.
 3. Under **IA Y RESULTADOS**, press **`p`** to choose a provider. Press **Enter** to accept the displayed model, choose an alternative by number, or press **`m`** to enter another model ID. Custom OpenAI-compatible servers ask for the model ID and API URL.
 4. If the provider requires a key, press **`k`** and paste the API key from your provider account. The input is hidden. You can save it in the system credential store if available. Press **Enter** on the **IA Y RESULTADOS** screen to save the setup.
 
@@ -85,7 +85,7 @@ When you run `initialize.py` directly, it uses Gemini. If `.env` is missing, cop
 
 ### 4. Extract and verify claims
 
-1. **Extract claims.** Open **`9`**, select the paper, and press **`a`** to choose the scope. The default is the first page. You can select the abstract, results, discussion, conclusions, the full document, or specific blocks. Press **`g`** to save the selection, then **`n`** to extract, resume, or reuse a matching result. Use **`r`** to request a fresh extraction, or enter an analysis ID to open a saved result.
+1. **Extract claims.** Open **`9`**, select the paper, and press **`a`** to choose the scope. The first page is selected by default. Enter one number to toggle a section or several numbers separated by spaces to add those sections. Use **`b`** to select specific blocks. Press **`g`** to save the selection, then **`n`** to extract, resume, or reuse a matching result. Use **`r`** to request a fresh extraction, or enter an analysis ID to open a saved result.
 2. **Verify evidence.** In the extraction result, press **`f`**, then **`t`** to verify pending claims. Open a claim such as **`A1`** to inspect its history. Within that claim, **`b`** shows the selected passages and matrices. Enter a verification ID to read its verdict, reasoning, and citations.
 3. **Review remaining text (optional).** From verification, press **`c`**, then **`n`** to process unread blocks in batches. When the complementary review ends, press **`v`** to return to verification, then **`t`** to evaluate new claims and update any affected verdicts.
 

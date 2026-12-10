@@ -233,7 +233,8 @@ def _choose_scope(prefs,catalog):
     keys = list(analysis.SCOPE_OPTIONS)
     for i,scope in enumerate(keys,1):
         print(f'{i}. {"[x]" if scope in prefs.scopes else "[ ]"} {analysis.SCOPE_OPTIONS[scope][0]}')
-    print('Escribe los números de las partes que quieres leer. 0/Enter conserva la selección.')
+    print('Elige una o varias partes. Escribe un número o varios separados por espacios, como 2 3.')
+    print('Enter o 0 conserva la selección marcada.')
     choice = input('Alcance: ').strip()
     if choice in ('','0'):
         return prefs
