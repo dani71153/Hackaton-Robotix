@@ -2,6 +2,8 @@
 
 Robotix extracts claims from scientific papers, checks them against traceable text and table cells, and exports review dossiers as HTML and JSON. The interactive menus currently use Spanish.
 
+For the full manual workflow, see the [step-by-step `initialize.py` guide in Spanish](docs/GUIA_INITIALIZE.md).
+
 ## Quick start
 
 Install **Python 3.11 or newer**. Download and extract the repository ZIP, or clone the repository, then run from the project directory:
