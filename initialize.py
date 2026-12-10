@@ -118,7 +118,7 @@ def load_dataset_root():
     return str(directory.resolve())
 
 
-def select_dataset_directory(current_directory=None):
+def select_dataset_directory(current_directory=None, *, save=True):
     """Abre el selector de carpetas y guarda la ruta elegida."""
     try:
         import tkinter as tk
@@ -151,6 +151,8 @@ def select_dataset_directory(current_directory=None):
 
     dataset_root = str(directory.resolve())
     print(f"Dataset seleccionado: {dataset_root}")
+    if not save:
+        return dataset_root
     try:
         CONFIG_PATH.write_text(
             json.dumps({"dataset_root": dataset_root if not directory.is_relative_to(CONFIG_PATH.parent)

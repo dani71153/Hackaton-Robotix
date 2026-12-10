@@ -156,6 +156,17 @@ class TableEvidenceTests(unittest.TestCase):
         matrices,errors=self.inventory()
         self.assertFalse(errors); self.assertEqual(matrices[0]['tabla']['registro_id'],original)
 
+    def test_reviewed_archive_does_not_replace_a_changed_matrix_in_the_same_block(self):
+        identifier=self.add_table()
+        archived=self.archive(identifier)
+        with closing(open_database(self.database)) as conn,conn:
+            conn.execute("UPDATE TablasArchivadas SET estado_revision='revisado' WHERE tabla_id=?",(archived,))
+            conn.execute("UPDATE Bloques SET datos=json_set(datos,'$.filas[2][1]','999.5') WHERE bloque_id=?",(identifier,))
+        matrices,errors=self.inventory()
+        self.assertFalse(errors)
+        self.assertIn('999.5',matrices[0]['texto'])
+        self.assertEqual(matrices[0]['tabla']['estado_revision'],'pendiente')
+
     def test_second_pass_pending_error_and_stale_index_are_never_sent_as_matrices(self):
         identifier=self.indexed()
         matrices,errors=self.inventory(); self.assertEqual(matrices,[]); self.assertEqual(len(errors),1)

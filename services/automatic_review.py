@@ -21,6 +21,10 @@ CONNECTION_SCHEMA = {'type':'object','properties':{'ok':{'type':'boolean'}},
 STAGE_ERRORS = (ValueError,OSError,sqlite3.Error,ImportError)
 
 
+class ReviewPaused(Exception):
+    """Pausa solicitada por el usuario en una etapa guiada."""
+
+
 def discover_papers(dataset):
     catalog = {}
     for project in ingestion.discover_projects(dataset):
@@ -114,7 +118,8 @@ def summarize_usage(accounts):
             'solicitudes_sin_costo':costs.count(None)}
 
 
-def run_review(dataset, database, output, selection, scopes, manual, review, profile, key, *, progress=print):
+def run_review(dataset, database, output, selection, scopes, manual, review, profile, key, *,
+               progress=print, review_tables=None, authorize_ai=None, inspect_claims=None):
     """Una ejecución sobre papers concretos. SQLite conserva el progreso y las respuestas."""
     from initialize import ensure_database
 
@@ -136,10 +141,12 @@ def run_review(dataset, database, output, selection, scopes, manual, review, pro
             with closing(open_database(database,readonly=True)):
                 pass
         ensure_database(database)
-        return _run_selected(dataset,database,output,selected,catalog,scopes,manual,review,profile,key,progress)
+        return _run_selected(dataset,database,output,selected,catalog,scopes,manual,review,profile,key,progress,
+                             review_tables,authorize_ai,inspect_claims)
 
 
-def _run_selected(dataset,database,output,selected,catalog,scopes,manual,review,profile,key,progress):
+def _run_selected(dataset,database,output,selected,catalog,scopes,manual,review,profile,key,progress,
+                  review_tables,authorize_ai,inspect_claims):
     run_id = uuid4().hex
     log = output/f'ejecucion_{run_id}.jsonl'
     summary_path = output/f'ejecucion_{run_id}.json'
@@ -191,14 +198,25 @@ def _run_selected(dataset,database,output,selected,catalog,scopes,manual,review,
                     if row['solicitud_local'] not in baseline]
 
     try:
+        paused = False
         for number,name in enumerate(selected,1):
             paper = {'archivo':name,'estado':'en_proceso'}
             summary['papers'].append(paper)
             stage = 'preprocesamiento'
             context = None
             error_count = len(summary['errores'])
+            authorized = False
+
+            def paper_connection():
+                nonlocal authorized
+                if authorize_ai is not None and not authorized:
+                    if not authorize_ai(name,stage,context):
+                        raise ReviewPaused('Revisión pausada antes del siguiente envío a IA.')
+                    authorized = True
+                connection_ready()
+
             try:
-                event(stage,f'Paper {number}/{len(selected)} · {name}',name)
+                event(stage,f'Paso 1 de 6 · Preparar paper {number}/{len(selected)} · {name}',name)
                 project = catalog[name]
                 if project not in imported:
                     imported[project] = ingestion.ingest_project(project,database,progress=lambda msg:event(stage,msg,name))
@@ -216,17 +234,25 @@ def _run_selected(dataset,database,output,selected,catalog,scopes,manual,review,
                 structure = structure_service.generate_for_paper(database,paper_id)[0]
                 structure_id = structure['estructura_id']
                 stage = 'tablas'
+                event(stage,'Paso 2 de 6 · Extraer matrices de las tablas.',name)
                 matrices = table_extraction_service.run_second_pass(database,paper_id,structure_id,progress=lambda msg:event(stage,msg,name))
                 paper['tablas'] = {k:matrices[k] for k in ('extraidas','reutilizadas','anteriores','errores')}
                 if matrices['errores']:
                     event(stage,f"{matrices['errores']} matrices pendientes por error de extracción.",name,'advertencia')
+                if review_tables is not None:
+                    decision = review_tables(database,paper_id,structure_id)
+                    paper['validacion_tablas'] = decision
+                    if not decision['continuar']:
+                        raise ReviewPaused('Revisión pausada en las tablas. Las aprobaciones se guardaron en SQLite.')
+                    event(stage,f"Tablas validadas: {decision['revisadas']} · sin matriz: {decision['sin_matriz']}.",name)
                 stage = 'extraccion'
+                event(stage,'Paso 3 de 6 · Extraer afirmaciones del alcance seleccionado.',name)
                 configuration = {'selecciones':scopes,'bloques_manuales':manual.get(name,[]) if 'manual' in scopes else []}
                 context = analysis.prepare_extraction_context(database,paper_id,configuration,structure_id)
                 with closing(open_database(database,readonly=True)) as conn:
                     cached = analysis._find_extraction(conn,context,profile.model)
                 if not cached or cached['estado']!='completado':
-                    connection_ready()
+                    paper_connection()
                 identifier,created = analysis.run_analysis(database,paper_id,configuration=configuration,
                     structure_id=structure_id,expected_context=context,progress=lambda msg:event(stage,msg,name))
                 artifacts[paper_id]=identifier
@@ -237,16 +263,20 @@ def _run_selected(dataset,database,output,selected,catalog,scopes,manual,review,
                     event(stage,'Extracción inicial parcial. Se conservan las afirmaciones válidas.',name,'advertencia')
                 attempted = set()
                 stage = 'verificacion'
+                event(stage,'Paso 4 de 6 · Verificar afirmaciones y citar sus evidencias.',name)
+                if inspect_claims is not None and not inspect_claims(database,identifier,name):
+                    raise ReviewPaused('Revisión pausada antes de verificar las afirmaciones. La extracción quedó guardada.')
                 def verify():
-                    return _verify_pending(database,identifier,attempted,connection_ready,
+                    return _verify_pending(database,identifier,attempted,paper_connection,
                         lambda msg:event(stage,msg,name),lambda category,msg:event(category,msg,name,'error'))
                 verified = verify()
                 if review:
                     stage = 'complementaria'
+                    event(stage,'Paso 5 de 6 · Revisar el texto pendiente.',name)
                     plan = complementary.plan_review(database,identifier,model=profile.model)
                     if plan['pasos']:
                         try:
-                            connection_ready()
+                            paper_connection()
                             complementary.run_pending(database,identifier,expected_plan=plan,progress=lambda msg:event(stage,msg,name))
                         except STAGE_ERRORS as error:
                             event(stage,str(error),name,'error')
@@ -254,9 +284,15 @@ def _run_selected(dataset,database,output,selected,catalog,scopes,manual,review,
                     paper['complementaria'] = {k:state[k] for k in ('cubiertos','con_texto','porcentaje')}
                     stage = 'verificacion_complementaria'
                     verified = verify()
+                else:
+                    event('complementaria','Paso 5 de 6 · Revisión complementaria desactivada.',name)
                 paper['verificacion'] = {k:verified[k] for k in ('identificadas','evaluadas','resueltas','progreso','resolucion','cobertura_documental')}
                 paper['estado'] = 'completado' if len(summary['errores'])==error_count else 'parcial'
                 event('cobertura',f"{name} · {verified['evaluadas']}/{verified['identificadas']} afirmaciones evaluadas · cobertura documental de verificación {verified['cobertura_documental']:.1f}%.",name)
+            except ReviewPaused as request:
+                paused = True
+                paper['estado'] = 'pausado'
+                event(stage,str(request),name)
             except STAGE_ERRORS as error:
                 if stage=='extraccion' and context is not None:
                     with closing(open_database(database,readonly=True)) as conn:
@@ -272,14 +308,17 @@ def _run_selected(dataset,database,output,selected,catalog,scopes,manual,review,
                 event('consumo',f"{name} · {usage['solicitudes']} solicitudes nuevas · {usage['tokens_conocidos']:,} tokens conocidos · "
                      f"USD {usage['costo_estimado_conocido_usd']} estimados de importe conocido · {usage['solicitudes_sin_costo']} costos N/D.",name)
             checkpoint()
+            if paused:
+                break
         if artifacts:
             try:
+                event('expedientes','Paso 6 de 6 · Generar expedientes HTML y JSON con el avance guardado.')
                 summary['expedientes'] = review_report.export_dossiers(database,selection=artifacts,output_dir=output)
                 for error in summary['expedientes']['errores']:
                     event('expedientes',f"Paper {error['paper_id']}: {error['error']}",level='error')
             except STAGE_ERRORS as error:
                 event('expedientes',str(error),level='error')
-        summary['estado'] = 'completado' if not summary['errores'] else 'parcial' if artifacts else 'error'
+        summary['estado'] = 'pausado' if paused else 'completado' if not summary['errores'] else 'parcial' if artifacts else 'error'
     except (KeyboardInterrupt,EOFError):
         summary['estado'] = 'interrumpido'
         event('ejecucion','Ejecución interrumpida. Vuelve a ejecutar para continuar el trabajo guardado.')

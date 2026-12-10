@@ -1,5 +1,6 @@
 """Visualización y archivado individual de tablas del texto ya extraído."""
 
+from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
@@ -7,7 +8,7 @@ import webbrowser
 
 from services.structure_service import generate_for_paper
 from services.table_extraction_service import run_second_pass
-from services.table_service import archive_table, load_table, verify_archive
+from services.table_service import archive_table, load_table, source_path, verify_archive
 from storage.repository import open_database
 from storage.table_repository import list_archives, list_table_blocks, set_review, table_context, table_status
 from storage.structure_repository import list_structures
@@ -139,6 +140,78 @@ def _profile_text(candidate, context=None):
         ('\n'.join(check['incidencias']) or 'Sin incidencias automáticas; pendiente de revisión visual.')))
     output.append(panel('CRITERIO', profile['criterio']))
     return '\n\n'.join(output)
+
+
+def _review_matrix(database_path, block_id, candidate, source, note):
+    from ia_integration.table_evidence import evidence_candidate
+    from storage.structure_repository import _atomic
+
+    if source['tabla_registro']!='TablasArchivadas':
+        record, _ = archive_table(database_path,block_id,candidate)
+        archive_id = record['tabla_id']
+    else:
+        archive_id = source['registro_id']
+    with closing(open_database(database_path)) as connection, _atomic(connection,'approve_guided_table'):
+        context, current, provenance = evidence_candidate(connection,block_id)
+        if (current!=candidate or provenance['tabla_registro']!='TablasArchivadas'
+                or provenance['registro_id']!=archive_id):
+            raise ValueError('La matriz cambió durante la revisión. Vuelve a abrirla antes de aprobarla.')
+        source_path(context)
+        set_review(connection,archive_id,'revisado',note)
+
+
+def review_paper_tables(database_path, paper_id, structure_id):
+    """Pide una decisión humana por cada matriz que usaría la verificación."""
+    from ia_integration.table_evidence import evidence_candidate
+
+    approved=0
+    unavailable=[]
+    with closing(open_database(database_path,readonly=True)) as connection:
+        tables=list_table_blocks(connection,paper_id,structure_id)
+    for number,table in enumerate(tables,1):
+        block_id=table['bloque_id']
+        try:
+            with closing(open_database(database_path,readonly=True)) as connection:
+                context,candidate,source=evidence_candidate(connection,block_id)
+        except (ValueError,TypeError,KeyError) as error:
+            unavailable.append(f"Página {table['pagina']} · bloque {block_id} · {error}")
+            continue
+        if source['estado_revision']=='revisado':
+            approved+=1
+            continue
+        heading=f'Paso 2 de 6 · Validar tabla {number}/{len(tables)} · {context["proyecto"]}'
+        _print_paginated(_preview(context,candidate),heading=heading)
+        while True:
+            print_wrapped(f'Bloque {block_id} · página {context["pagina"]}. Compara los encabezados y valores con el PDF original.')
+            print('1. Abrir PDF original · 2. Volver a ver la matriz · 3. Ver encabezados y avisos\n'
+                  '4. Confirmar que la tabla coincide · 0. Dejar pendiente y pausar la revisión')
+            choice=input('Validar tabla: ').strip()
+            if choice=='0':
+                return {'continuar':False,'revisadas':approved,'sin_matriz':len(unavailable)}
+            if choice=='1':
+                _open_original_pdf(source_path(context),context['pagina'])
+            elif choice=='2':
+                _print_paginated(_preview(context,candidate),heading=heading)
+            elif choice=='3':
+                _print_paginated(_profile_text(candidate,context),heading=heading)
+            elif choice=='4':
+                note=input('Nota de revisión (Enter para guardar sin nota): ').strip()
+                try:
+                    _review_matrix(database_path,block_id,candidate,source,note)
+                except (OSError,ValueError,sqlite3.Error) as error:
+                    print_wrapped(f'La tabla sigue pendiente. {error}')
+                    continue
+                approved+=1
+                break
+            else:
+                print('Selecciona una opción del 0 al 4.')
+    if unavailable:
+        print(panel('TABLAS SIN MATRIZ DISPONIBLE','\n'.join(unavailable)))
+        print_wrapped('Puedes continuar con las matrices validadas y el texto del paper. Estas tablas no aportarán celdas como evidencia.')
+        choice=input('¿Continuar con lo disponible? [s/N]: ').strip().lower()
+        if choice not in ('s','si','sí'):
+            return {'continuar':False,'revisadas':approved,'sin_matriz':len(unavailable)}
+    return {'continuar':True,'revisadas':approved,'sin_matriz':len(unavailable)}
 
 
 def _choose_history(database_path, block_id):

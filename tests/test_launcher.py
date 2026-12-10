@@ -193,6 +193,84 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(launcher.load_preferences(path),prefs)
         self.assertNotIn('fake-secret',path.read_text(encoding='utf-8'))
 
+    def test_numeric_menu_selects_a_paper_and_runs_without_a_configuration_wizard(self):
+        prefs=launcher.Preferences(str(self.dataset),str(self.db),str(self.output),[],['primera_pagina'],{},False,self.ai)
+        path=self.root/'prefs.json'
+        launcher.save_preferences(path,prefs)
+        output=io.StringIO()
+        with redirect_stdout(output),patch('builtins.input',side_effect=['2','2','4','s','s','','0']),patch.object(
+                launcher,'pause_screen'),patch.object(providers,'resolve_key',return_value='fake-secret'),patch.object(
+                client,'read_json_response',side_effect=self.fake_provider) as transport:
+            self.assertEqual(launcher.main(['--config',str(path)]),0)
+        self.assertEqual(transport.call_count,3)
+        self.assertEqual(launcher.load_preferences(path).papers,['Selected/paper.pdf'])
+        self.assertTrue(list(self.output.glob('revision_*/index.html')))
+        self.assertIn('Opción 2: elige los papers',output.getvalue())
+        self.assertIn('RESUMEN DE EJECUCIÓN',output.getvalue())
+
+    def test_cancelled_review_returns_to_menu_without_reading_a_key_or_sending_documents(self):
+        prefs=launcher.Preferences(str(self.dataset),str(self.db),str(self.output),'all',['primera_pagina'],{},False,self.ai)
+        path=self.root/'prefs.json'
+        launcher.save_preferences(path,prefs)
+        with redirect_stdout(io.StringIO()),patch('builtins.input',side_effect=['4','','0']),patch.object(
+                providers,'resolve_key') as get_key,patch.object(launcher,'_run') as run:
+            self.assertEqual(launcher.main(['--config',str(path)]),0)
+        get_key.assert_not_called()
+        run.assert_not_called()
+        self.assertEqual(launcher.load_preferences(path),prefs)
+
+    def test_initial_setup_saves_dataset_scope_and_review_without_calling_a_provider(self):
+        prefs=launcher.Preferences(str(self.dataset),str(self.db),str(self.output),[],['primera_pagina'],{},False,self.ai)
+        path=self.root/'prefs.json'
+        with redirect_stdout(io.StringIO()),patch.object(launcher,'_default_preferences',return_value=prefs),patch.object(
+                launcher,'initialize_workspace'),patch('builtins.input',side_effect=['8','','2','2 3','s','','0']),patch.object(
+                providers,'resolve_key') as key_lookup:
+            self.assertEqual(launcher.main(['--config',str(path)]),0)
+        key_lookup.assert_not_called()
+        saved=launcher.load_preferences(path)
+        self.assertEqual(saved.papers,['Selected/paper.pdf'])
+        self.assertEqual(saved.scopes,['abstract','resultados'])
+        self.assertTrue(saved.complementary)
+
+    def test_guided_review_resumes_tables_and_only_calls_ai_after_approval(self):
+        name='Selected/paper.pdf'
+        with pymupdf.open() as doc:
+            for number in (1,2):
+                page=doc.new_page()
+                page.insert_text((50,50),f'Table {number}. Observed outcomes')
+                for x in (50,150,250):
+                    page.draw_line((x,100),(x,190))
+                for y in (100,130,160,190):
+                    page.draw_line((50,y),(250,y))
+                for row,values in enumerate((('Group','Count'),('A','12'),('B','24'))):
+                    for column,value in enumerate(values):
+                        page.insert_text((60+column*100,120+row*30),value)
+            doc.save(self.dataset/name)
+        prefs=launcher.Preferences(str(self.dataset),str(self.db),str(self.output),[name],['primera_pagina'],{},False,self.ai)
+
+        def reviewed_pages():
+            with closing(open_database(self.db,readonly=True)) as connection:
+                return [r[0] for r in connection.execute('''SELECT b.pagina FROM TablasArchivadas t
+                    JOIN Bloques b ON b.bloque_id=t.bloque_id WHERE t.estado_revision='revisado' ORDER BY b.pagina''')]
+
+        with redirect_stdout(io.StringIO()),patch('ui.table_viewer._print_paginated'),patch(
+                'builtins.input',side_effect=['4','Comprobada','0']),patch.object(client,'read_json_response') as send:
+            launcher._run(prefs,'fake-secret',guided=True)
+        send.assert_not_called()
+        self.assertEqual(reviewed_pages(),[1])
+
+        def check_approval(request,timeout,*,managed):
+            self.assertEqual(reviewed_pages(),[1,2])
+            return self.fake_provider(request,timeout,managed=managed)
+
+        output=io.StringIO()
+        with redirect_stdout(output),patch('ui.table_viewer._print_paginated'),patch(
+                'builtins.input',side_effect=['4','','s','']),patch.object(
+                client,'read_json_response',side_effect=check_approval) as send:
+            self.assertEqual(launcher._run(prefs,'fake-secret',guided=True),0,output.getvalue())
+        self.assertEqual(send.call_count,3)
+        self.assertTrue(list(self.output.glob('revision_*/index.html')))
+
 
 if __name__ == '__main__':
     unittest.main()

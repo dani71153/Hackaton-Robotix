@@ -155,7 +155,7 @@ def finish_archive(connection, archive_id, directory, manifest):
 def set_review(connection, archive_id, state, note=""):
     if state not in ("pendiente", "revisado"):
         raise ValueError("Estado de revisión inválido.")
-    with connection:
+    with _atomic(connection, 'set_table_review'):
         cursor = connection.execute("UPDATE TablasArchivadas SET estado_revision = ?, nota_revision = ? WHERE tabla_id = ?", (state, note, archive_id))
         if cursor.rowcount != 1:
             raise ValueError("El archivo tabular ya no está disponible.")

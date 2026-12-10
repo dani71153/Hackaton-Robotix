@@ -39,13 +39,15 @@ def _tokens(value):
     return set(tokenize(_search_text(value)))
 
 
-def _candidate(connection, block_id):
+def evidence_candidate(connection, block_id):
     context=table_context(connection,block_id)
     data=json.loads(context['datos'])
     if not isinstance(data,dict):
         raise ValueError('El bloque no conserva datos tabulares compatibles.')
     indexed=is_indexed_table(data)
     extraction=get_table_extraction(connection,context) if indexed else None
+    matrix_data=json.loads(extraction['datos_json']) if extraction and extraction['estado']=='extraida' else data
+    source_rows=matrix_data.get('filas') if isinstance(matrix_data,dict) else None
     archives=connection.execute("SELECT * FROM TablasArchivadas WHERE bloque_id=? AND metodo IN ('guardado','segunda_pasada') ORDER BY revision DESC",(block_id,)).fetchall()
     for row in archives:
         try:
@@ -61,6 +63,8 @@ def _candidate(connection, block_id):
                         ('version_extractor_tablas','version_extractor')))):
                 continue
             validate_rows(candidate['filas'])
+            if source_rows is None or _hash(candidate['filas'])!=_hash(source_rows):
+                continue
         except (ValueError,TypeError,KeyError):
             continue
         return context,candidate,{'tabla_registro':'TablasArchivadas','registro_id':row['tabla_id'],'revision':row['revision'],
@@ -99,7 +103,7 @@ def available_tables(connection, structure_id):
     tables=[]; unavailable=[]
     for row in connection.execute("SELECT bloque_id FROM Bloques WHERE estructura_id=? AND tipo='tabla' ORDER BY orden",(structure_id,)).fetchall():
         try:
-            context,candidate,source=_candidate(connection,row['bloque_id'])
+            context,candidate,source=evidence_candidate(connection,row['bloque_id'])
             block=serialize_table(context,candidate,source)
             section=connection.execute('SELECT titulo_original FROM Secciones WHERE seccion_id=?',(context['seccion_id'],)).fetchone()
             block['seccion']=section[0] if section else None
