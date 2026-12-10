@@ -22,6 +22,28 @@ from ui.table_viewer import review_paper_tables
 
 DEFAULT_CONFIG = initialize.BASE_DIR/'launcher.json'
 
+MODEL_PRESETS = {
+    'gemini': (
+        (client.DEFAULT_MODEL, 'Recomendado'),
+        ('gemini-3.5-flash-lite', 'Económico'),
+        ('gemini-4-hydrogen', 'De la serie Gemini 4'),
+    ),
+    'openai': (
+        ('gpt-6.2-sol', 'Recomendado'),
+        ('gpt-6-luna', 'Económico'),
+        ('gpt-6.2-astra', 'Análisis más exigente'),
+    ),
+    'anthropic': (
+        ('claude-sonnet-5-5', 'Recomendado'),
+        ('claude-haiku-5-5', 'Económico'),
+        ('claude-opus-5-5', 'Análisis más exigente'),
+    ),
+    'mistral': (
+        ('mistral-small-4-0-26-03', 'Recomendado'),
+        ('mistral-large-4-0', 'Análisis más exigente'),
+    ),
+}
+
 
 @dataclass
 class Preferences:
@@ -96,6 +118,32 @@ def _numbers(raw,size):
     return [n-1 for n in numbers]
 
 
+def _choose_model(kind, current_model):
+    presets = MODEL_PRESETS.get(kind)
+    if presets:
+        options = {str(number): preset for number, preset in enumerate(presets, 1)}
+        print(f'\nModelos sugeridos para {providers.PROVIDERS[kind][0]}')
+        for number, (model, description) in options.items():
+            print(f'{number}. {model} · {description}')
+        print('m. Escribir otro identificador\n0. Volver sin cambios')
+        default_model = current_model or presets[0][0]
+        while True:
+            choice = input(f'Modelo [Enter: {default_model}]: ').strip().lower()
+            if not choice:
+                return default_model
+            if choice == '0':
+                return None
+            if choice in options:
+                return options[choice][0]
+            if choice == 'm':
+                break
+            print('Elige un modelo de la lista, pulsa Enter o escribe m para usar otro.')
+
+    print('Indica el identificador del modelo de tu API. Usa 0 para volver sin cambios.')
+    model = _ask('Identificador del modelo', current_model)
+    return None if model == '0' else model
+
+
 def _choose_provider(previous):
     choices = list(providers.PROVIDERS)
     for i,kind in enumerate(choices,1):
@@ -110,7 +158,12 @@ def _choose_provider(previous):
     kind = choices[selected[0]]
     _,url,key_env = providers.PROVIDERS[kind]
     same_provider = kind==previous.provider
-    model = _ask('Identificador del modelo',previous.model if same_provider else client.configured_model() if kind=='gemini' else '')
+    current_model = previous.model if same_provider else ''
+    if kind == 'gemini' and not current_model:
+        current_model = client.configured_model()
+    model = _choose_model(kind, current_model)
+    if model is None:
+        return previous
     if kind=='compatible':
         url = _ask('URL base de la API',previous.base_url if same_provider else url)
         key_env = _ask('Variable de la clave (- si el servidor no pide clave)',(previous.key_env or '-') if same_provider else key_env)
@@ -354,7 +407,7 @@ def _initial_setup(prefs,session_keys):
         print(panel('CONFIGURACIÓN INICIAL · 4/4 · IA Y RESULTADOS',
             f'{providers.PROVIDERS[draft.ai.provider][0]} · {draft.ai.model}\n'
             f'Base: {draft.database}\nResultados: {draft.output}'))
-        choice = input('Enter: guardar · p: cambiar proveedor o modelo · k: ingresar clave · 0: cancelar: ').strip().lower()
+        choice = input('Enter: guardar · p: elegir proveedor y modelo · k: ingresar clave · 0: cancelar: ').strip().lower()
         if choice=='0':
             return prefs
         if choice=='':

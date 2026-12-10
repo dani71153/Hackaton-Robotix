@@ -104,6 +104,63 @@ class AdapterTests(unittest.TestCase):
                 client.request_claims({},'JSON',auto.CONNECTION_SCHEMA,chosen.model)
         self.assertEqual(failed.exception.metadata['contabilidad']['tokens']['total'],120)
 
+    def test_mistral_large_reads_json_from_text_chunks(self):
+        _, url, key_env = providers.PROVIDERS['mistral']
+        chosen = providers.Profile('mistral', 'mistral-large-4-0', url, key_env)
+        data = response('mistral', {'ok': True})
+        data['choices'][0]['message']['content'] = [
+            {'type': 'thinking', 'thinking': [{'type': 'text', 'text': 'Razonamiento'}]},
+            {'type': 'text', 'text': '{"ok":'},
+            {'type': 'text', 'text': 'true}'},
+        ]
+        with providers.using(chosen, 'secret'), patch.object(client, 'read_json_response', return_value=data):
+            result, _ = client.request_claims({}, 'JSON', auto.CONNECTION_SCHEMA, chosen.model)
+        self.assertEqual(result, {'ok': True})
+
+
+class ModelSelectionTests(unittest.TestCase):
+    def test_enter_selects_the_recommended_model_for_each_provider(self):
+        expected = {
+            '1': ('gemini', client.DEFAULT_MODEL),
+            '2': ('openai', 'gpt-6.2-sol'),
+            '3': ('anthropic', 'claude-sonnet-5-5'),
+            '4': ('mistral', 'mistral-small-4-0-26-03'),
+        }
+        for choice, (kind, model) in expected.items():
+            with self.subTest(provider=kind), redirect_stdout(io.StringIO()) as output, patch(
+                'builtins.input', side_effect=[choice, '']
+            ), patch.object(client, 'configured_model', return_value=client.DEFAULT_MODEL):
+                selected = launcher._choose_provider(profile())
+                self.assertEqual((selected.provider, selected.model), (kind, model))
+                self.assertEqual(selected.key_env, providers.PROVIDERS[kind][2])
+                self.assertIn(f'1. {model} · Recomendado', output.getvalue())
+
+    def test_saved_models_remain_preselected_and_can_be_changed(self):
+        saved = profile('openai', timeout=42, retries=1)
+        with redirect_stdout(io.StringIO()), patch('builtins.input', side_effect=['', '']) as ask:
+            self.assertEqual(launcher._choose_provider(saved), saved)
+            self.assertIn(saved.model, ask.call_args.args[0])
+        with redirect_stdout(io.StringIO()), patch('builtins.input', side_effect=['', '99', '2']):
+            alternate = launcher._choose_provider(saved)
+        self.assertEqual(alternate.model, 'gpt-6-luna')
+        self.assertEqual((alternate.timeout, alternate.retries), (42, 1))
+
+    def test_manual_model_and_cancellation(self):
+        saved = profile('gemini')
+        with redirect_stdout(io.StringIO()), patch('builtins.input', side_effect=['2', 'm', 'custom-model']):
+            self.assertEqual(launcher._choose_provider(saved).model, 'custom-model')
+        for selections in (['2', '0'], ['2', 'm', '0'], ['5', '0']):
+            with self.subTest(selections=selections), redirect_stdout(io.StringIO()), patch(
+                'builtins.input', side_effect=selections
+            ):
+                self.assertIs(launcher._choose_provider(saved), saved)
+        with redirect_stdout(io.StringIO()) as output, patch(
+            'builtins.input', side_effect=['5', 'local/model', 'http://localhost:1234/v1', '-']
+        ):
+            selected = launcher._choose_provider(saved)
+        self.assertEqual((selected.provider, selected.model, selected.key_env), ('compatible', 'local/model', ''))
+        self.assertNotIn('Modelos sugeridos', output.getvalue())
+
 
 class LauncherTests(unittest.TestCase):
     def setUp(self):
@@ -223,14 +280,15 @@ class LauncherTests(unittest.TestCase):
         prefs=launcher.Preferences(str(self.dataset),str(self.db),str(self.output),[],['primera_pagina'],{},False,self.ai)
         path=self.root/'prefs.json'
         with redirect_stdout(io.StringIO()),patch.object(launcher,'_default_preferences',return_value=prefs),patch.object(
-                launcher,'initialize_workspace'),patch('builtins.input',side_effect=['8','','2','2 3','s','','0']),patch.object(
-                providers,'resolve_key') as key_lookup:
+                launcher,'initialize_workspace'),patch('builtins.input',
+                side_effect=['8','','2','2 3','s','p','2','','','0']),patch.object(providers,'resolve_key') as key_lookup:
             self.assertEqual(launcher.main(['--config',str(path)]),0)
         key_lookup.assert_not_called()
         saved=launcher.load_preferences(path)
         self.assertEqual(saved.papers,['Selected/paper.pdf'])
         self.assertEqual(saved.scopes,['abstract','resultados'])
         self.assertTrue(saved.complementary)
+        self.assertEqual((saved.ai.provider, saved.ai.model), ('openai', 'gpt-6.2-sol'))
 
     def test_guided_review_resumes_tables_and_only_calls_ai_after_approval(self):
         name='Selected/paper.pdf'

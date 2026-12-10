@@ -275,6 +275,10 @@ def generate(profile, key, context, instructions, schema, limit):
         choice = choices[0] if isinstance(choices,list) and len(choices)==1 and isinstance(choices[0],dict) else {}
         message = choice.get('message')
         output = message.get('content') if isinstance(message,dict) else None
+        if profile.provider == 'mistral' and isinstance(output, list):
+            # Los modelos con razonamiento devuelven el texto final en bloques type=text.
+            output = ''.join(part['text'] for part in output if isinstance(part, dict)
+                             and part.get('type') == 'text' and isinstance(part.get('text'), str))
         complete = choice.get('finish_reason')=='stop' and isinstance(message,dict) and not message.get('refusal')
     if not complete or not isinstance(output,str) or not output:
         raise client.AIError('El proveedor no devolvió una generación completa de texto JSON.',metadata)
